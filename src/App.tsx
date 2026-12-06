@@ -1,29 +1,27 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  ArrowLeftRight,
-  ChevronDown,
-  Eye,
-  EyeOff,
-  FolderOpen,
-  Plus,
-  Share2,
-  Trash2,
-  X,
-} from 'lucide-react';
-import PitchCanvas from './components/PitchCanvas';
-import Toolbar from './components/Toolbar';
-import PhaseTimeline from './components/PhaseTimeline';
-import type {
-  Annotation,
-  PitchFormat,
-  PlayerLine,
-  PlayerToken,
-  TacticBoard,
-  TacticalPhase,
-  ToolId,
-} from './types/tactics';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, ChevronDown, ClipboardList, FolderOpen, PanelRightClose, PanelRightOpen, Plus, Share2, Target, Trash2 } from 'lucide-react';
+import Pitch from './components/Pitch';
+import type { Mark } from './components/Pitch';
+import ToolDock from './components/ToolDock';
+import Timeline from './components/Timeline';
+import BoardPanel from './components/BoardPanel';
+import LearnPanel from './components/LearnPanel';
+import TrainPanel from './components/TrainPanel';
+import type { Feedback } from './components/TrainPanel';
+import type { Annotation, LensId, PitchFormat, PlayerToken, Scene, TacticBoard, TacticalPhase, TeamId, ToolId } from './types/tactics';
 import { newId } from './types/tactics';
-import { buildPlayers, defaultFormation, formationNames, mirrorPlayers } from './data/formations';
+import { buildPlayers, defaultFormation, reshapeTeam } from './data/formations';
+import { LESSONS, lessonById } from './data/lessons';
+import { CHALLENGES, challengeById } from './data/challenges';
+import { SCENE_FORMAT, applyStep, buildScene, buildSequence } from './data/scene';
+import { analyze, computeControl, label } from './analysis/engine';
+import type { Lane } from './analysis/engine';
+import { buildInsights } from './analysis/insights';
+import type { Insight } from './analysis/insights';
+import { PITCH, dist, toMetres } from './lib/pitch';
+import { useTween } from './hooks/useTween';
+import { loadProgress, saveProgress } from './utils/progress';
+import type { Progress } from './utils/progress';
 import {
   decodeBoardFromHash,
   deleteBoard as deleteSavedBoard,
@@ -34,55 +32,59 @@ import {
   upsertBoard,
 } from './utils/storage';
 
-interface AnimState {
-  players: PlayerToken[];
-  ball: { x: number; y: number };
-  fromAnns: Annotation[];
-  toAnns: Annotation[];
-  e: number;
-}
+type Mode = 'board' | 'learn' | 'train';
 
-const easeInOutCubic = (t: number): number =>
-  t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
-
-function createDefaultBoard(): TacticBoard {
-  const home = buildPlayers('11v11', '4-3-3', 'home');
-  const away = buildPlayers('11v11', '4-4-2', 'away');
+function createDefaultBoard(format: PitchFormat = '11v11'): TacticBoard {
+  const hf = defaultFormation(format, 'home');
+  const af = defaultFormation(format, 'away');
+  const players = [...buildPlayers(format, hf, 'home'), ...buildPlayers(format, af, 'away')];
+  const six = players.find((p) => p.team === 'home' && p.line === 'MID' && Math.abs(p.x - 50) < 1) ?? players[1];
   return {
     id: newId(),
-    title: 'Untitled Tactic',
-    format: '11v11',
-    showTacticalLines: true,
+    title: 'My tactic',
+    format,
     showAwayTeam: true,
-    phases: [
-      {
-        id: newId(),
-        name: 'Phase 1: Shape',
-        notes: '',
-        players: [...home, ...away],
-        ball: { x: 50, y: 55 },
-        annotations: [],
-      },
-    ],
+    homeFormation: hf,
+    awayFormation: af,
+    phases: [{ id: newId(), name: 'Start', notes: '', players, ball: { x: six.x + 0.6, y: six.y - 0.8 }, annotations: [] }],
     updatedAt: Date.now(),
   };
 }
 
+const sharedBoard = typeof window !== 'undefined' ? decodeBoardFromHash(window.location.hash) : null;
+
 function loadInitialBoard(): TacticBoard {
-  if (typeof window !== 'undefined') {
-    const fromHash = decodeBoardFromHash(window.location.hash);
-    if (fromHash) return fromHash;
-    const boards = loadSavedBoards();
-    const currentId = loadCurrentBoardId();
-    const found = boards.find((b) => b.id === currentId) ?? boards[0];
-    if (found) return found;
+  if (sharedBoard) return sharedBoard;
+  const boards = loadSavedBoards();
+  const currentId = loadCurrentBoardId();
+  return boards.find((b) => b.id === currentId) ?? boards[0] ?? createDefaultBoard();
+}
+
+const lessonScenes = new Map<string, Scene[]>();
+function scenesFor(id: string): Scene[] {
+  let s = lessonScenes.get(id);
+  if (!s) {
+    const l = lessonById(id)!;
+    s = buildSequence(l.setup, l.steps, id);
+    lessonScenes.set(id, s);
   }
-  return createDefaultBoard();
+  return s;
+}
+
+/** A fallback explanation for a pass the challenge author did not describe. */
+function describeLane(l: Lane | undefined): string {
+  if (!l) return 'That is not a pass option here.';
+  if (l.offside) return `Blue ${l.to.number} is in an offside position.`;
+  if (l.status === 'blocked') return `Blocked. ${l.blocker ? label(l.blocker) : 'A defender'} would cut this pass out.`;
+  if (l.status === 'risky') return l.lofted ? 'A long ball in the air. Possible, but slow and hard to control.' : `Risky. ${l.blocker ? label(l.blocker) : 'A defender'} is close to the lane.`;
+  if (l.space < 3) return `Blue ${l.to.number} is tightly marked and would receive under pressure.`;
+  return 'A safe pass, but there is a better option.';
 }
 
 export default function App() {
   const [board, setBoard] = useState<TacticBoard>(loadInitialBoard);
-  const [currentPhaseIndex, setCurrentPhaseIndex] = useState(0);
+  const [phaseIndex, setPhaseIndex] = useState(0);
+  const [mode, setMode] = useState<Mode>('board');
   const [tool, setTool] = useState<ToolId>('select');
   const [color, setColor] = useState<string>('#facc15');
   const [playing, setPlaying] = useState(false);
@@ -90,20 +92,35 @@ export default function App() {
   const [speed, setSpeed] = useState(1);
   const [notesOpen, setNotesOpen] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true);
   const [savedBoards, setSavedBoards] = useState<TacticBoard[]>(() => loadSavedBoards());
   const [toast, setToast] = useState<string | null>(null);
-  const [editingPlayer, setEditingPlayer] = useState<PlayerToken | null>(null);
-  const [editNumber, setEditNumber] = useState('1');
-  const [editName, setEditName] = useState('');
-  const [editLine, setEditLine] = useState<PlayerLine>('MID');
-  const [homeFormation, setHomeFormation] = useState('4-3-3');
-  const [awayFormation, setAwayFormation] = useState('4-4-2');
-  const [anim, setAnim] = useState<AnimState | null>(null);
+  const [progress, setProgress] = useState<Progress>(loadProgress);
+  const [welcome, setWelcome] = useState(() => !loadProgress().welcomed && !sharedBoard);
 
+  const [boardLenses, setBoardLenses] = useState<LensId[]>(['lanes']);
+  const [stageLenses, setStageLenses] = useState<LensId[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string[]>([]);
+  const [activeInsight, setActiveInsight] = useState<string | null>(null);
+
+  // Learn / Train share one temporary scene ("stage") that never touches the saved board.
+  const [stage, setStage] = useState<Scene | null>(null);
+  const [nonce, setNonce] = useState(0);
+  const [lessonId, setLessonId] = useState<string | null>(null);
+  const [step, setStep] = useState(0);
+  const [challengeId, setChallengeId] = useState<string | null>(null);
+  const [attempts, setAttempts] = useState(0);
+  const [solved, setSolved] = useState(false);
+  const [usedAnswer, setUsedAnswer] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [marks, setMarks] = useState<Record<string, Mark>>({});
+
+  const [, setHistTick] = useState(0);
+  const past = useRef<TacticBoard[]>([]);
+  const future = useRef<TacticBoard[]>([]);
   const boardRef = useRef(board);
   boardRef.current = board;
-  const phaseIndexRef = useRef(currentPhaseIndex);
-  phaseIndexRef.current = currentPhaseIndex;
   const toastTimer = useRef<number | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -112,570 +129,695 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 2600);
   }, []);
 
-  // Autosave current board to localStorage.
   useEffect(() => {
     const boards = upsertBoard({ ...board, updatedAt: Date.now() });
     saveCurrentBoardId(board.id);
     setSavedBoards(boards);
   }, [board]);
 
-  const currentPhase: TacticalPhase = board.phases[currentPhaseIndex] ?? board.phases[0];
-  const displayPlayers = anim?.players ?? currentPhase.players;
-  const displayBall = anim?.ball ?? currentPhase.ball;
+  useEffect(() => saveProgress(progress), [progress]);
 
-  const updateCurrentPhase = useCallback((patch: Partial<TacticalPhase>) => {
-    setBoard((b) => ({
-      ...b,
-      phases: b.phases.map((p, i) => (i === phaseIndexRef.current ? { ...p, ...patch } : p)),
-    }));
+  const lesson = mode === 'learn' && lessonId ? (lessonById(lessonId) ?? null) : null;
+  const challenge = mode === 'train' && challengeId ? (challengeById(challengeId) ?? null) : null;
+  const staged = (lesson || challenge) && stage ? stage : null;
+  const idx = Math.min(phaseIndex, board.phases.length - 1);
+  const phase: TacticalPhase = board.phases[idx];
+  const format: PitchFormat = staged ? SCENE_FORMAT : board.format;
+  const showAway = staged ? true : board.showAwayTeam;
+  const target: Scene = staged ?? phase;
+  const tweenKey = staged
+    ? lesson
+      ? `l:${lesson.id}:${Math.min(step, lesson.steps.length - 1)}:${nonce}`
+      : `t:${challengeId}:${nonce}`
+    : `b:${board.id}:${phase.id}`;
+  const tween = useTween(target, tweenKey, playing ? 1300 / speed : 650);
+  const scene = tween.scene;
+
+  const analysis = useMemo(() => analyze(format, scene, showAway), [format, scene, showAway]);
+  const settled = useMemo(() => analyze(format, target, showAway), [format, target, showAway]);
+  const control = useMemo(() => computeControl(analysis), [analysis]);
+  const insights = useMemo(() => buildInsights(settled), [settled]);
+
+  // ---------- History ----------
+  const pushHistory = useCallback(() => {
+    past.current.push(boardRef.current);
+    if (past.current.length > 80) past.current.shift();
+    future.current = [];
+    setHistTick((t) => t + 1);
   }, []);
 
-  // ---------- Playback ----------
-  useEffect(() => {
-    if (!playing) return;
-    const phases = boardRef.current.phases;
-    if (phases.length < 2) {
-      setPlaying(false);
-      showToast('Add a second phase to play the sequence');
-      return;
-    }
-    let raf = 0;
-    let from = phaseIndexRef.current;
-    let to = (from + 1) % phases.length;
-    let start = performance.now();
-    let stopped = false;
+  const undo = useCallback(() => {
+    const prev = past.current.pop();
+    if (!prev) return;
+    future.current.push(boardRef.current);
+    setBoard(prev);
+    setHistTick((t) => t + 1);
+  }, []);
 
-    const lerpPlayers = (a: PlayerToken[], b: PlayerToken[], e: number): PlayerToken[] => {
-      const aById = new Map(a.map((p) => [p.id, p]));
-      const aByNum = new Map(a.map((p) => [`${p.team}-${p.number}`, p]));
-      return b.map((target) => {
-        const src = aById.get(target.id) ?? aByNum.get(`${target.team}-${target.number}`);
-        if (!src) return target;
-        return { ...target, x: src.x + (target.x - src.x) * e, y: src.y + (target.y - src.y) * e };
+  const redo = useCallback(() => {
+    const next = future.current.pop();
+    if (!next) return;
+    past.current.push(boardRef.current);
+    setBoard(next);
+    setHistTick((t) => t + 1);
+  }, []);
+
+  const resetHistory = () => {
+    past.current = [];
+    future.current = [];
+    setHistTick((t) => t + 1);
+  };
+
+  // ---------- Scene edits (board phase or stage) ----------
+  const updateScene = (fn: (s: Scene) => Scene) => {
+    if (staged) setStage((s) => (s ? fn(s) : s));
+    else
+      setBoard((b) => {
+        const i = Math.min(phaseIndex, b.phases.length - 1);
+        return { ...b, phases: b.phases.map((p, j) => (j === i ? { ...p, ...fn(p) } : p)) };
       });
-    };
-
-    const tick = (now: number) => {
-      if (stopped) return;
-      const cur = boardRef.current;
-      const duration = 1400 / speed;
-      const raw = Math.min(1, (now - start) / duration);
-      const e = easeInOutCubic(raw);
-      const fromPhase = cur.phases[from];
-      const toPhase = cur.phases[to];
-      if (!fromPhase || !toPhase) {
-        setPlaying(false);
-        return;
-      }
-      setAnim({
-        players: lerpPlayers(fromPhase.players, toPhase.players, e),
-        ball: {
-          x: fromPhase.ball.x + (toPhase.ball.x - fromPhase.ball.x) * e,
-          y: fromPhase.ball.y + (toPhase.ball.y - fromPhase.ball.y) * e,
-        },
-        fromAnns: fromPhase.annotations,
-        toAnns: toPhase.annotations,
-        e,
-      });
-      if (raw >= 1) {
-        // Arrived at target phase.
-        setCurrentPhaseIndex(to);
-        setAnim(null);
-        const isLast = to === cur.phases.length - 1;
-        if (isLast && !loop) {
-          setPlaying(false);
-          return;
-        }
-        from = to;
-        to = (to + 1) % cur.phases.length;
-        start = performance.now();
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => {
-      stopped = true;
-      cancelAnimationFrame(raf);
-    };
-  }, [playing, speed, loop, showToast]);
-
-  const togglePlay = () => {
-    if (playing) {
-      setPlaying(false);
-      setAnim(null);
-      return;
-    }
-    if (board.phases.length < 2) {
-      showToast('Add a second phase to play the sequence');
-      return;
-    }
-    // Restart from the first phase if we finished at the end.
-    if (currentPhaseIndex >= board.phases.length - 1) {
-      setCurrentPhaseIndex(0);
-    }
-    setPlaying(true);
   };
 
-  // ---------- Phase ops ----------
-  const addPhase = (duplicate: boolean) => {
-    const src = currentPhase;
-    const idx = board.phases.length + 1;
-    const phase: TacticalPhase = {
-      id: newId(),
-      name: `Phase ${idx}`,
-      notes: duplicate ? src.notes : '',
-      players: src.players.map((p) => ({ ...p })),
-      ball: { ...src.ball },
-      annotations: duplicate ? src.annotations.map((a) => ({ ...a, id: newId() })) : [],
-    };
-    setBoard((b) => ({ ...b, phases: [...b.phases, phase] }));
-    setCurrentPhaseIndex(board.phases.length);
-    showToast(duplicate ? `Duplicated as ${phase.name}` : `${phase.name} added`);
-  };
+  const spec = PITCH[format];
+  const feet = (p: PlayerToken) => ({ x: p.x + 0.6, y: p.y + (p.team === 'home' ? -0.8 : 0.8) });
 
-  const deletePhase = (index: number) => {
-    if (board.phases.length <= 1) return;
-    setBoard((b) => ({ ...b, phases: b.phases.filter((_, i) => i !== index) }));
-    setCurrentPhaseIndex((i) => Math.min(i, board.phases.length - 2));
-    showToast('Phase deleted');
-  };
-
-  const movePhase = (index: number, dir: -1 | 1) => {
-    const target = index + dir;
-    if (target < 0 || target >= board.phases.length) return;
-    setBoard((b) => {
-      const phases = [...b.phases];
-      [phases[index], phases[target]] = [phases[target], phases[index]];
-      return { ...b, phases };
-    });
-    setCurrentPhaseIndex(target);
-  };
-
-  // ---------- Player / ball / annotation edits ----------
   const movePlayer = (id: string, x: number, y: number) => {
-    updateCurrentPhase({
-      players: currentPhase.players.map((p) => (p.id === id ? { ...p, x, y } : p)),
+    updateScene((s) => {
+      const pl = s.players.find((p) => p.id === id);
+      if (!pl) return s;
+      // The ball travels with the player who has it.
+      const attached = dist(toMetres(spec, pl), toMetres(spec, s.ball)) < 1.6;
+      const moved = { ...pl, x, y };
+      return { ...s, players: s.players.map((p) => (p.id === id ? moved : p)), ball: attached ? feet(moved) : s.ball };
     });
   };
 
   const moveBall = (x: number, y: number) => {
-    updateCurrentPhase({ ball: { x, y } });
+    updateScene((s) => {
+      // Snap to a player's feet when dropped close to one.
+      let best: PlayerToken | null = null;
+      let bestD = 2.2 * Math.max(spec.k, 0.8);
+      for (const p of s.players) {
+        if (p.team === 'away' && !showAway) continue;
+        const d = dist(toMetres(spec, p), toMetres(spec, { x, y }));
+        if (d < bestD) {
+          bestD = d;
+          best = p;
+        }
+      }
+      return { ...s, ball: best ? feet(best) : { x, y } };
+    });
+  };
+
+  const gestureStart = () => {
+    if (!staged) pushHistory();
+    setFocus([]);
+    setActiveInsight(null);
+  };
+
+  // ---------- Board operations ----------
+  const selectPhase = (i: number) => {
+    setPlaying(false);
+    setPhaseIndex(i);
+  };
+
+  const addPhase = () => {
+    pushHistory();
+    const p: TacticalPhase = {
+      id: newId(),
+      name: `Phase ${board.phases.length + 1}`,
+      notes: '',
+      players: phase.players.map((x) => ({ ...x })),
+      ball: { ...phase.ball },
+      annotations: [],
+    };
+    setBoard((b) => ({ ...b, phases: [...b.phases.slice(0, idx + 1), p, ...b.phases.slice(idx + 1)] }));
+    setPhaseIndex(idx + 1);
+    showToast('New phase added. Move the players to where they go next, then press play.');
+  };
+
+  const deletePhase = (i: number) => {
+    if (board.phases.length <= 1) return;
+    pushHistory();
+    setBoard((b) => ({ ...b, phases: b.phases.filter((_, j) => j !== i) }));
+    setPhaseIndex((c) => Math.max(0, Math.min(c, board.phases.length - 2)));
+  };
+
+  const movePhase = (i: number, dir: -1 | 1) => {
+    const t = i + dir;
+    if (t < 0 || t >= board.phases.length) return;
+    pushHistory();
+    setBoard((b) => {
+      const phases = [...b.phases];
+      [phases[i], phases[t]] = [phases[t], phases[i]];
+      return { ...b, phases };
+    });
+    setPhaseIndex(t);
+  };
+
+  const patchPhase = (i: number, patch: Partial<TacticalPhase>) =>
+    setBoard((b) => ({ ...b, phases: b.phases.map((p, j) => (j === i ? { ...p, ...patch } : p)) }));
+
+  const applyFormation = (team: TeamId, name: string) => {
+    pushHistory();
+    setBoard((b) => ({
+      ...b,
+      [team === 'home' ? 'homeFormation' : 'awayFormation']: name,
+      phases: b.phases.map((p, j) =>
+        j === idx ? { ...p, players: [...p.players.filter((x) => x.team !== team), ...reshapeTeam(b.format, name, team, p.players)] } : p,
+      ),
+    }));
+    setSelectedId(null);
+  };
+
+  const changeFormat = (f: PitchFormat) => {
+    if (f === board.format) return;
+    pushHistory();
+    const fresh = createDefaultBoard(f);
+    setBoard((b) => ({ ...fresh, id: b.id, title: b.title, showAwayTeam: b.showAwayTeam }));
+    setPhaseIndex(0);
+    setSelectedId(null);
+    showToast(`Switched to ${f}. The board was reset.`);
+  };
+
+  const editPlayer = (patch: Partial<PlayerToken>) => {
+    if (!selectedId) return;
+    // A player keeps the same number and name in every phase.
+    setBoard((b) => ({
+      ...b,
+      phases: b.phases.map((p) => ({ ...p, players: p.players.map((x) => (x.id === selectedId ? { ...x, ...patch } : x)) })),
+    }));
   };
 
   const addAnnotation = (ann: Annotation) => {
-    updateCurrentPhase({ annotations: [...currentPhase.annotations, ann] });
+    pushHistory();
+    updateScene((s) => ({ ...s, annotations: [...s.annotations, ann] }));
   };
-
-  const undoAnnotation = () => {
-    updateCurrentPhase({ annotations: currentPhase.annotations.slice(0, -1) });
+  const eraseAnnotation = (id: string) => {
+    pushHistory();
+    updateScene((s) => ({ ...s, annotations: s.annotations.filter((a) => a.id !== id) }));
   };
-
   const clearDrawings = () => {
-    updateCurrentPhase({ annotations: [] });
-    showToast('Drawings cleared on this phase');
+    pushHistory();
+    updateScene((s) => ({ ...s, annotations: [] }));
   };
 
-  const openEditPlayer = (p: PlayerToken) => {
-    setEditingPlayer(p);
-    setEditNumber(String(p.number));
-    setEditName(p.name ?? '');
-    setEditLine(p.line);
+  // ---------- Playback ----------
+  useEffect(() => {
+    if (!playing) return;
+    const n = boardRef.current.phases.length;
+    const t = window.setTimeout(
+      () => {
+        if (phaseIndex >= n - 1) {
+          if (loop) setPhaseIndex(0);
+          else setPlaying(false);
+        } else setPhaseIndex(phaseIndex + 1);
+      },
+      (1300 + 800) / speed,
+    );
+    return () => window.clearTimeout(t);
+  }, [playing, phaseIndex, loop, speed]);
+
+  const togglePlay = () => {
+    if (playing) return setPlaying(false);
+    if (board.phases.length < 2) return showToast('Add a second phase first, then play shows the movement.');
+    setTool('select');
+    setPhaseIndex(idx >= board.phases.length - 1 ? 0 : idx + 1);
+    setPlaying(true);
   };
 
-  const saveEditPlayer = () => {
-    if (!editingPlayer) return;
-    const num = Math.min(99, Math.max(1, parseInt(editNumber, 10) || editingPlayer.number));
-    updateCurrentPhase({
-      players: currentPhase.players.map((p) =>
-        p.id === editingPlayer.id
-          ? { ...p, number: num, name: editName.trim() || undefined, line: editLine }
-          : p,
-      ),
-    });
-    setEditingPlayer(null);
-    showToast('Player updated');
-  };
-
-  // ---------- Formations / format / flip ----------
-  const applyFormation = (team: 'home' | 'away', preset: string) => {
-    const built = buildPlayers(board.format, preset, team);
-    updateCurrentPhase({
-      players: [...currentPhase.players.filter((p) => p.team !== team), ...built],
-    });
-    if (team === 'home') setHomeFormation(preset);
-    else setAwayFormation(preset);
-    showToast(`${team === 'home' ? 'Home' : 'Away'} formation: ${preset}`);
-  };
-
-  const changeFormat = (format: PitchFormat) => {
-    if (format === board.format) return;
-    const def = defaultFormation(format);
-    setHomeFormation(def);
-    setAwayFormation(def);
-    setBoard((b) => ({
-      ...b,
-      format,
-      phases: b.phases.map((p) => ({
-        ...p,
-        players: [...buildPlayers(format, def, 'home'), ...buildPlayers(format, def, 'away')],
-        annotations: [],
-      })),
-    }));
-    setCurrentPhaseIndex(0);
-    showToast(`Switched to ${format} — formations reset to ${def}`);
-  };
-
-  const flipPitch = () => {
-    setBoard((b) => ({
-      ...b,
-      phases: b.phases.map((p) => ({
-        ...p,
-        players: mirrorPlayers(p.players),
-        ball: { x: p.ball.x, y: 100 - p.ball.y },
-      })),
-    }));
-    showToast('Pitch flipped — sides swapped');
-  };
-
-  // ---------- Share ----------
-  const shareLink = async () => {
-    const hash = encodeBoardToHash(board);
-    const url = `${window.location.origin}${window.location.pathname}${hash}`;
-    try {
-      window.history.replaceState(null, '', hash);
-      await navigator.clipboard.writeText(url);
-      showToast('Share link copied to clipboard');
-    } catch {
-      showToast('Link is in the address bar — copy it manually');
-    }
-  };
-
-  // ---------- Saved boards ----------
+  // ---------- Saved boards and sharing ----------
   const newBoard = () => {
-    const b = createDefaultBoard();
-    setBoard(b);
-    setCurrentPhaseIndex(0);
-    setHomeFormation('4-3-3');
-    setAwayFormation('4-4-2');
+    setBoard(createDefaultBoard());
+    setPhaseIndex(0);
     setSavedOpen(false);
-    showToast('New board created');
+    setSelectedId(null);
+    resetHistory();
   };
 
   const loadBoard = (b: TacticBoard) => {
     setBoard(b);
-    setCurrentPhaseIndex(0);
+    setPhaseIndex(0);
     setSavedOpen(false);
-    showToast(`Loaded “${b.title}”`);
+    setSelectedId(null);
+    resetHistory();
   };
 
   const removeBoard = (id: string) => {
-    const boards = deleteSavedBoard(id);
-    setSavedBoards(boards);
+    if (!window.confirm('Delete this saved board?')) return;
+    setSavedBoards(deleteSavedBoard(id));
     if (id === board.id) newBoard();
-    showToast('Board deleted');
   };
 
-  const homeNames = formationNames(board.format);
-  const awayNames = formationNames(board.format);
+  const shareLink = async () => {
+    const hash = encodeBoardToHash(board);
+    const url = `${window.location.origin}${window.location.pathname}${hash}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Link copied. Anyone who opens it gets a copy of this board.');
+    } catch {
+      window.history.replaceState(null, '', hash);
+      showToast('The link is now in the address bar. Copy it from there.');
+    }
+  };
+
+  // ---------- Learn ----------
+  const loadStep = (id: string, i: number) => {
+    const l = lessonById(id)!;
+    const s = Math.min(i, l.steps.length - 1);
+    setStage(scenesFor(id)[s]);
+    setStageLenses(l.steps[s].lenses);
+    setFocus(l.steps[s].focus ?? []);
+    setNonce((n) => n + 1);
+  };
+
+  const openLesson = (id: string, i = 0) => {
+    setPlaying(false);
+    setMode('learn');
+    setLessonId(id);
+    setStep(i);
+    setTool('select');
+    setMarks({});
+    loadStep(id, i);
+    setPanelOpen(true);
+  };
+
+  const goStep = (i: number) => {
+    if (!lesson) return;
+    const s = Math.max(0, Math.min(i, lesson.steps.length));
+    setStep(s);
+    if (s < lesson.steps.length) loadStep(lesson.id, s);
+    else setFocus([]);
+  };
+
+  const finishLesson = (id: string) =>
+    setProgress((p) => ({ ...p, lessons: { ...p.lessons, [id]: { ...p.lessons[id], done: true } } }));
+  const setNote = (id: string, note: string) =>
+    setProgress((p) => ({ ...p, lessons: { ...p.lessons, [id]: { done: p.lessons[id]?.done ?? false, note } } }));
+
+  // ---------- Train ----------
+  const openChallenge = (id: string) => {
+    const c = challengeById(id)!;
+    setPlaying(false);
+    setMode('train');
+    setChallengeId(id);
+    setStage(buildScene(c.setup, `c-${id}`));
+    setStageLenses(c.lenses);
+    setFocus(c.kind === 'move' ? c.movable : []);
+    setNonce((n) => n + 1);
+    setAttempts(0);
+    setSolved(false);
+    setUsedAnswer(false);
+    setFeedback(null);
+    setMarks({});
+    setTool('select');
+    setPanelOpen(true);
+  };
+
+  const completeChallenge = (id: string, firstTry: boolean) => {
+    const c = challengeById(id)!;
+    setSolved(true);
+    setStageLenses([...new Set([...c.lenses, ...c.reveal])]);
+    setFocus([]);
+    setProgress((p) => ({
+      ...p,
+      challenges: { ...p.challenges, [id]: { done: true, firstTry: Boolean(p.challenges[id]?.firstTry) || firstTry } },
+    }));
+  };
+
+  const answer = (id: string | null) => {
+    const c = challenge;
+    if (!c || !id || solved || c.kind === 'move') return;
+    const player = target.players.find((p) => p.id === id);
+    if (!player) return;
+    if (c.kind === 'pass') {
+      if (player.team !== 'home' || id === settled.carrier?.id) return showToast('Tap a Blue teammate to pass to.');
+      const why = c.why[id] ?? describeLane(settled.lanes.find((l) => l.to.id === id));
+      if (id === c.best) {
+        setMarks((m) => ({ ...m, [id]: 'good' }));
+        setFeedback({ tone: 'good', text: `Yes. ${why}` });
+        completeChallenge(c.id, attempts === 0);
+      } else if (c.ok?.includes(id)) {
+        setAttempts((n) => n + 1);
+        setFeedback({ tone: 'ok', text: `${why} There is an even better pass. Try again.` });
+      } else {
+        setAttempts((n) => n + 1);
+        setMarks((m) => ({ ...m, [id]: 'bad' }));
+        setFeedback({ tone: 'bad', text: why });
+      }
+    } else {
+      const why = c.why[id] ?? c.fallback;
+      if (c.answers.includes(id)) {
+        setMarks((m) => ({ ...m, [id]: 'good' }));
+        setFeedback({ tone: 'good', text: `Yes. ${why}` });
+        completeChallenge(c.id, attempts === 0);
+      } else {
+        setAttempts((n) => n + 1);
+        setMarks((m) => ({ ...m, [id]: 'bad' }));
+        setFeedback({ tone: 'bad', text: why });
+      }
+    }
+  };
+
+  const showAnswer = () => {
+    const c = challenge;
+    if (!c || !stage) return;
+    setUsedAnswer(true);
+    if (c.kind === 'move') {
+      setStage(applyStep(stage, { move: c.solution }, 'sol'));
+      setNonce((n) => n + 1);
+    } else {
+      const ids = c.kind === 'pass' ? [c.best] : c.answers;
+      setMarks(Object.fromEntries(ids.map((i) => [i, 'good' as Mark])));
+      setFeedback({ tone: 'ok', text: ids.map((i) => c.why[i]).join(' ') });
+      completeChallenge(c.id, false);
+    }
+  };
+
+  const goals = useMemo(() => (challenge?.kind === 'move' ? challenge.goals.map((g) => g.test(settled)) : []), [challenge, settled]);
+
+  useEffect(() => {
+    if (!challenge || challenge.kind !== 'move' || solved || goals.length === 0 || !goals.every(Boolean)) return;
+    setFeedback(
+      usedAnswer
+        ? { tone: 'ok', text: 'This is one solution. Press Reset and try to find it yourself.' }
+        : { tone: 'good', text: 'Solved. Every goal is met.' },
+    );
+    completeChallenge(challenge.id, !usedAnswer);
+  }, [goals, challenge, solved, usedAnswer]);
+
+  // ---------- Mode switching ----------
+  const switchMode = (m: Mode) => {
+    setPlaying(false);
+    setSelectedId(null);
+    setFocus([]);
+    setActiveInsight(null);
+    setMarks({});
+    setTool('select');
+    setMode(m);
+    if (m === 'learn' && lessonId) loadStep(lessonId, Math.min(step, lessonById(lessonId)!.steps.length - 1));
+    if (m === 'train' && challengeId) openChallenge(challengeId);
+  };
+
+  const dismissWelcome = (m: Mode) => {
+    setWelcome(false);
+    setProgress((p) => ({ ...p, welcomed: true }));
+    if (m === 'learn') openLesson(LESSONS[0].id);
+    else if (m === 'train') openChallenge(CHALLENGES[0].id);
+    else setMode('board');
+  };
+
+  const onInsight = (ins: Insight) => {
+    if (activeInsight === ins.id) {
+      setActiveInsight(null);
+      setFocus([]);
+      return;
+    }
+    setActiveInsight(ins.id);
+    setFocus(ins.focus ?? []);
+    if (ins.lens && !boardLenses.includes(ins.lens)) setBoardLenses((l) => [...l, ins.lens!]);
+  };
+
+  const toggle = (set: (fn: (l: LensId[]) => LensId[]) => void) => (id: LensId) =>
+    set((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+
+  // ---------- Keyboard ----------
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && mode === 'board') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (e.key === 'ArrowRight') {
+        if (lesson) goStep(step + 1);
+        else if (mode === 'board') selectPhase(Math.min(idx + 1, board.phases.length - 1));
+      } else if (e.key === 'ArrowLeft') {
+        if (lesson) goStep(step - 1);
+        else if (mode === 'board') selectPhase(Math.max(idx - 1, 0));
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const lenses: LensId[] = staged ? stageLenses : mode === 'board' ? boardLenses : [];
+  const movable = challenge ? new Set(challenge.kind === 'move' ? challenge.movable : []) : null;
+  const interactive = !playing && !tween.moving && (mode === 'board' || staged !== null);
+  const selected = mode === 'board' ? (phase.players.find((p) => p.id === selectedId) ?? null) : null;
+  const lessonsDone = LESSONS.filter((l) => progress.lessons[l.id]?.done).length;
+  const challengesDone = CHALLENGES.filter((c) => progress.challenges[c.id]?.done).length;
+
+  const TABS: { id: Mode; label: string; icon: typeof BookOpen; badge?: string }[] = [
+    { id: 'board', label: 'Board', icon: ClipboardList },
+    { id: 'learn', label: 'Learn', icon: BookOpen, badge: `${lessonsDone}/${LESSONS.length}` },
+    { id: 'train', label: 'Train', icon: Target, badge: `${challengesDone}/${CHALLENGES.length}` },
+  ];
+  const headBtn = 'flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:text-white';
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-[#0f172a] text-white">
+    <div className="flex h-dvh flex-col overflow-hidden bg-[#0b1220] text-white">
       {/* ---------- Header ---------- */}
-      <header className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-700/70 bg-slate-900/80 px-3 py-2">
-        <input
-          value={board.title}
-          onChange={(e) => setBoard((b) => ({ ...b, title: e.target.value }))}
-          aria-label="Tactic title"
-          placeholder="Tactic title"
-          className="w-44 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-sm font-bold outline-none focus:border-emerald-400"
-        />
-
-        {/* Saved tactics */}
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setSavedOpen((v) => !v)}
-            aria-expanded={savedOpen}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:text-white"
-          >
-            <FolderOpen size={15} /> Saved
-            <ChevronDown size={13} className={`transition-transform ${savedOpen ? 'rotate-180' : ''}`} />
-          </button>
-          {savedOpen && (
-            <div className="absolute left-0 top-full z-50 mt-1 w-72 rounded-xl border border-slate-700 bg-slate-900 p-2 shadow-2xl">
-              <button
-                type="button"
-                onClick={newBoard}
-                className="mb-1 flex w-full items-center gap-2 rounded-lg bg-emerald-500 px-2.5 py-2 text-xs font-bold text-white hover:bg-emerald-400"
-              >
-                <Plus size={15} /> New Board
-              </button>
-              {savedBoards.length === 0 && (
-                <p className="px-2 py-2 text-xs text-slate-400">No saved boards yet.</p>
-              )}
-              {savedBoards.map((b) => (
-                <div
-                  key={b.id}
-                  className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 ${
-                    b.id === board.id ? 'bg-slate-800' : 'hover:bg-slate-800/60'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => loadBoard(b)}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <span className="block truncate text-xs font-semibold">{b.title}</span>
-                    <span className="block text-[10px] text-slate-400">
-                      {b.format} · {b.phases.length} phase{b.phases.length === 1 ? '' : 's'} ·{' '}
-                      {new Date(b.updatedAt).toLocaleDateString()}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removeBoard(b.id)}
-                    aria-label={`Delete ${b.title}`}
-                    className="rounded p-1 text-slate-400 hover:text-red-300"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Format toggle */}
-        <div className="flex items-center overflow-hidden rounded-lg border border-slate-700" role="group" aria-label="Pitch format">
-          {(['7v7', '11v11'] as PitchFormat[]).map((f) => (
+      <header className="flex shrink-0 items-center gap-2 border-b border-slate-700/70 bg-slate-900 px-2 py-1.5">
+        <nav className="flex shrink-0 overflow-hidden rounded-xl border border-slate-700" aria-label="Mode">
+          {TABS.map(({ id, label: text, icon: Icon, badge }) => (
             <button
-              key={f}
+              key={id}
               type="button"
-              onClick={() => changeFormat(f)}
-              aria-pressed={board.format === f}
-              className={`px-3 py-1.5 text-xs font-bold ${
-                board.format === f ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300 hover:text-white'
-              }`}
+              onClick={() => switchMode(id)}
+              aria-pressed={mode === id}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold ${mode === id ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300 hover:text-white'}`}
             >
-              {f}
+              <Icon size={15} className="max-sm:hidden" /> {text}
+              {badge && <span className={`rounded-full px-1.5 text-[10px] ${mode === id ? 'bg-emerald-700/70' : 'bg-slate-700'} max-sm:hidden`}>{badge}</span>}
             </button>
           ))}
-        </div>
+        </nav>
 
-        {/* Home formation */}
-        <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-          <span className="inline-block h-2.5 w-2.5 rounded-full bg-blue-500" />
-          Home
-          <select
-            value={homeFormation}
-            onChange={(e) => applyFormation('home', e.target.value)}
-            aria-label="Home formation"
-            className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs font-semibold text-white outline-none focus:border-emerald-400"
-          >
-            {homeNames.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {/* Away toggle + formation */}
-        <button
-          type="button"
-          onClick={() => setBoard((b) => ({ ...b, showAwayTeam: !b.showAwayTeam }))}
-          aria-pressed={board.showAwayTeam}
-          title={board.showAwayTeam ? 'Hide opponent' : 'Show opponent'}
-          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold ${
-            board.showAwayTeam
-              ? 'border-slate-700 bg-slate-800 text-slate-200'
-              : 'border-slate-700 bg-slate-800/50 text-slate-500'
-          }`}
-        >
-          {board.showAwayTeam ? <Eye size={15} /> : <EyeOff size={15} />}
-          Opponent
-        </button>
-        {board.showAwayTeam && (
-          <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-red-500" />
-            Away
-            <select
-              value={awayFormation}
-              onChange={(e) => applyFormation('away', e.target.value)}
-              aria-label="Away formation"
-              className="rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs font-semibold text-white outline-none focus:border-emerald-400"
-            >
-              {awayNames.map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
-          </label>
+        {mode === 'board' && (
+          <>
+            <input
+              value={board.title}
+              onChange={(e) => setBoard((b) => ({ ...b, title: e.target.value }))}
+              aria-label="Board title"
+              placeholder="Board title"
+              className="min-w-0 max-w-48 flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-bold outline-none focus:border-emerald-400 max-sm:hidden"
+            />
+            <div className="relative">
+              <button type="button" onClick={() => setSavedOpen((v) => !v)} aria-expanded={savedOpen} className={headBtn}>
+                <FolderOpen size={15} /> <span className="max-sm:hidden">Boards</span>
+                <ChevronDown size={13} className={`transition-transform ${savedOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {savedOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setSavedOpen(false)} />
+                  <div className="absolute left-0 top-full z-50 mt-1 max-h-[70vh] w-72 overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 p-2 shadow-2xl">
+                    <button type="button" onClick={newBoard} className="mb-1 flex w-full items-center gap-2 rounded-lg bg-emerald-500 px-2.5 py-2 text-xs font-bold text-white hover:bg-emerald-400">
+                      <Plus size={15} /> New board
+                    </button>
+                    {savedBoards.map((b) => (
+                      <div key={b.id} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${b.id === board.id ? 'bg-slate-800' : 'hover:bg-slate-800/60'}`}>
+                        <button type="button" onClick={() => loadBoard(b)} className="min-w-0 flex-1 text-left">
+                          <span className="block truncate text-xs font-semibold">{b.title || 'Untitled'}</span>
+                          <span className="block text-[10px] text-slate-400">
+                            {b.format} · {b.phases.length} phase{b.phases.length === 1 ? '' : 's'} · {new Date(b.updatedAt).toLocaleDateString()}
+                          </span>
+                        </button>
+                        <button type="button" onClick={() => removeBoard(b.id)} aria-label={`Delete ${b.title}`} className="rounded p-1 text-slate-400 hover:text-red-300">
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          </>
         )}
-
-        <button
-          type="button"
-          onClick={flipPitch}
-          title="Flip pitch / swap sides"
-          className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:text-white"
-        >
-          <ArrowLeftRight size={15} /> Flip Pitch
-        </button>
 
         <div className="flex-1" />
 
+        {mode === 'board' && (
+          <button type="button" onClick={shareLink} className={headBtn} title="Copy a link to this board">
+            <Share2 size={15} /> <span className="max-sm:hidden">Share</span>
+          </button>
+        )}
         <button
           type="button"
-          onClick={shareLink}
-          className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white shadow hover:bg-emerald-400"
+          onClick={() => setPanelOpen((v) => !v)}
+          aria-pressed={panelOpen}
+          title={panelOpen ? 'Hide the coach panel' : 'Show the coach panel'}
+          aria-label={panelOpen ? 'Hide the coach panel' : 'Show the coach panel'}
+          className={headBtn}
         >
-          <Share2 size={15} /> Share Link
+          {panelOpen ? <PanelRightClose size={15} /> : <PanelRightOpen size={15} />}
         </button>
       </header>
 
-      {/* ---------- Pitch ---------- */}
-      <main className="relative min-h-0 flex-1 p-2 sm:p-3">
-        <div className="h-full w-full overflow-hidden rounded-2xl shadow-2xl ring-1 ring-slate-700/60">
-          <PitchCanvas
-            format={board.format}
-            players={displayPlayers}
-            ball={displayBall}
-            annotations={anim ? anim.toAnns : currentPhase.annotations}
-            annotationOpacity={anim ? anim.e : 1}
-            underlayAnnotations={anim ? anim.fromAnns : undefined}
-            underlayOpacity={anim ? 1 - anim.e : 0}
-            tool={tool}
-            color={color}
-            showTacticalLines={board.showTacticalLines}
-            showAwayTeam={board.showAwayTeam}
-            interactive={!playing}
-            onMovePlayer={movePlayer}
-            onMoveBall={moveBall}
-            onAddAnnotation={addAnnotation}
-            onEditPlayer={openEditPlayer}
-          />
-        </div>
-
-        {/* Floating tool dock */}
-        <div className="pointer-events-none absolute left-5 top-1/2 z-20 -translate-y-1/2">
-          <Toolbar
+      {/* ---------- Body ---------- */}
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {mode === 'board' && (
+          <ToolDock
             tool={tool}
             onToolChange={setTool}
             color={color}
             onColorChange={setColor}
-            showTacticalLines={board.showTacticalLines}
-            onToggleTacticalLines={() =>
-              setBoard((b) => ({ ...b, showTacticalLines: !b.showTacticalLines }))
-            }
-            onUndo={undoAnnotation}
+            onUndo={undo}
+            onRedo={redo}
+            canUndo={past.current.length > 0}
+            canRedo={future.current.length > 0}
             onClearDrawings={clearDrawings}
-            canUndo={currentPhase.annotations.length > 0}
+            hasDrawings={phase.annotations.length > 0}
           />
-        </div>
-      </main>
+        )}
 
-      {/* ---------- Phase timeline ---------- */}
-      <footer className="shrink-0 px-2 pb-2 sm:px-3 sm:pb-3">
-        <PhaseTimeline
-          phases={board.phases}
-          currentPhaseIndex={currentPhaseIndex}
-          onSelectPhase={(i) => {
-            if (playing) return;
-            setAnim(null);
-            setCurrentPhaseIndex(i);
-          }}
-          onAddPhase={() => addPhase(false)}
-          onDuplicatePhase={() => addPhase(true)}
-          onDeletePhase={deletePhase}
-          onMovePhase={movePhase}
-          onRenamePhase={(i, name) =>
-            setBoard((b) => ({
-              ...b,
-              phases: b.phases.map((p, j) => (j === i ? { ...p, name } : p)),
-            }))
-          }
-          onNotesChange={(i, notes) =>
-            setBoard((b) => ({
-              ...b,
-              phases: b.phases.map((p, j) => (j === i ? { ...p, notes } : p)),
-            }))
-          }
-          playing={playing}
-          onTogglePlay={togglePlay}
-          loop={loop}
-          onToggleLoop={() => setLoop((v) => !v)}
-          speed={speed}
-          onSpeedChange={setSpeed}
-          notesOpen={notesOpen}
-          onToggleNotes={() => setNotesOpen((v) => !v)}
-        />
-      </footer>
-
-      {/* ---------- Edit player modal ---------- */}
-      {editingPlayer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setEditingPlayer(null)}>
-          <div
-            className="w-full max-w-xs rounded-2xl border border-slate-700 bg-slate-900 p-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-label="Edit player"
-          >
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-bold">Edit Player</h2>
-              <button type="button" onClick={() => setEditingPlayer(null)} aria-label="Close" className="rounded p-1 text-slate-400 hover:text-white">
-                <X size={16} />
-              </button>
+        <main className="flex min-h-0 min-w-0 flex-[1.5] flex-col md:flex-1">
+          <div className="min-h-0 flex-1 p-1.5 sm:p-2">
+            <div className="h-full w-full overflow-hidden rounded-xl ring-1 ring-slate-700/60">
+              <Pitch
+                format={format}
+                scene={scene}
+                analysis={analysis}
+                control={lenses.includes('control') ? control : null}
+                lenses={lenses}
+                tool={mode === 'board' ? tool : 'select'}
+                color={color}
+                showAwayTeam={showAway}
+                interactive={interactive}
+                movable={movable}
+                ballMovable={!challenge}
+                highlight={focus}
+                selectedId={selected?.id ?? null}
+                marks={staged ? marks : {}}
+                annotationOpacity={tween.progress}
+                onGestureStart={gestureStart}
+                onMovePlayer={movePlayer}
+                onMoveBall={moveBall}
+                onAddAnnotation={addAnnotation}
+                onEraseAnnotation={eraseAnnotation}
+                onTapPlayer={(id) => {
+                  if (challenge) answer(id);
+                  else if (mode === 'board') setSelectedId(id);
+                }}
+              />
             </div>
-            <label className="mb-2 block text-xs font-semibold text-slate-300">
-              Jersey number
-              <input
-                type="number"
-                min={1}
-                max={99}
-                value={editNumber}
-                onChange={(e) => setEditNumber(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-sm text-white outline-none focus:border-emerald-400"
+          </div>
+          {mode === 'board' && (
+            <Timeline
+              phases={board.phases}
+              current={idx}
+              onSelect={selectPhase}
+              onAdd={addPhase}
+              onDelete={deletePhase}
+              onMove={movePhase}
+              onRename={(i, name) => patchPhase(i, { name })}
+              onNotes={(i, notes) => patchPhase(i, { notes })}
+              playing={playing}
+              onTogglePlay={togglePlay}
+              loop={loop}
+              onToggleLoop={() => setLoop((v) => !v)}
+              speed={speed}
+              onSpeed={setSpeed}
+              notesOpen={notesOpen}
+              onToggleNotes={() => setNotesOpen((v) => !v)}
+            />
+          )}
+        </main>
+
+        {panelOpen && (
+          <aside className="min-h-0 flex-1 overflow-y-auto border-slate-700/70 bg-slate-900 max-md:border-t md:w-80 md:flex-none md:border-l lg:w-[22rem]">
+            {mode === 'board' && (
+              <BoardPanel
+                analysis={settled}
+                control={control}
+                insights={insights}
+                activeInsight={activeInsight}
+                onInsight={onInsight}
+                lenses={boardLenses}
+                onToggleLens={toggle(setBoardLenses)}
+                selected={selected}
+                onEditPlayer={editPlayer}
+                onDeselect={() => setSelectedId(null)}
+                format={board.format}
+                onFormat={changeFormat}
+                homeFormation={board.homeFormation ?? defaultFormation(board.format, 'home')}
+                awayFormation={board.awayFormation ?? defaultFormation(board.format, 'away')}
+                onFormation={applyFormation}
+                showAway={board.showAwayTeam}
+                onToggleAway={() => setBoard((b) => ({ ...b, showAwayTeam: !b.showAwayTeam }))}
               />
-            </label>
-            <label className="mb-2 block text-xs font-semibold text-slate-300">
-              Player name (optional)
-              <input
-                type="text"
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-                placeholder="e.g. Amir"
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-sm text-white outline-none focus:border-emerald-400"
+            )}
+            {mode === 'learn' && (
+              <LearnPanel
+                progress={progress}
+                lesson={lesson}
+                step={step}
+                onOpen={(id) => openLesson(id)}
+                onClose={() => setLessonId(null)}
+                onStep={goStep}
+                onNote={setNote}
+                onFinish={finishLesson}
+                onChallenge={openChallenge}
+                lenses={stageLenses}
+                onToggleLens={toggle(setStageLenses)}
               />
-            </label>
-            <label className="mb-3 block text-xs font-semibold text-slate-300">
-              Line group
-              <select
-                value={editLine}
-                onChange={(e) => setEditLine(e.target.value as PlayerLine)}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-sm text-white outline-none focus:border-emerald-400"
-              >
-                {(['GK', 'DEF', 'MID', 'ATT'] as PlayerLine[]).map((l) => (
-                  <option key={l} value={l}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              onClick={saveEditPlayer}
-              className="w-full rounded-lg bg-emerald-500 py-2 text-sm font-bold text-white hover:bg-emerald-400"
-            >
-              Save
-            </button>
+            )}
+            {mode === 'train' && (
+              <TrainPanel
+                progress={progress}
+                challenge={challenge}
+                solved={solved}
+                attempts={attempts}
+                feedback={feedback}
+                goals={goals}
+                onOpen={openChallenge}
+                onClose={() => setChallengeId(null)}
+                onReset={() => challenge && openChallenge(challenge.id)}
+                onShowAnswer={showAnswer}
+                onLesson={(id) => openLesson(id)}
+              />
+            )}
+          </aside>
+        )}
+      </div>
+
+      {/* ---------- Welcome ---------- */}
+      {welcome && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl" role="dialog" aria-label="Welcome">
+            <h1 className="text-lg font-bold">A tactic board that coaches you back</h1>
+            <p className="mt-1.5 text-sm leading-relaxed text-slate-300">
+              Move players and the board tells you what a coach would see: open passes, gaps, offside, who is free. Where do you want to start?
+            </p>
+            <div className="mt-4 space-y-2">
+              {(
+                [
+                  ['learn', BookOpen, 'Learn', 'Twelve short lessons, from the basics to pressing. Best place to start.'],
+                  ['train', Target, 'Train', 'Quick challenges: pick the pass, fix the shape, spot the offside.'],
+                  ['board', ClipboardList, 'Board', 'A free board with live feedback. Build and animate your own ideas.'],
+                ] as const
+              ).map(([m, Icon, title, text], i) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => dismissWelcome(m)}
+                  className={`flex w-full items-start gap-3 rounded-xl border p-3 text-left ${i === 0 ? 'border-emerald-400 bg-emerald-500/15 hover:bg-emerald-500/25' : 'border-slate-700 hover:border-slate-500'}`}
+                >
+                  <Icon size={20} className={`mt-0.5 shrink-0 ${i === 0 ? 'text-emerald-300' : 'text-slate-300'}`} />
+                  <span>
+                    <span className="block text-sm font-bold">{title}</span>
+                    <span className="block text-xs leading-relaxed text-slate-400">{text}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
 
-      {/* ---------- Toast ---------- */}
       {toast && (
-        <div className="pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-semibold text-white shadow-2xl ring-1 ring-slate-600">
+        <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 rounded-full bg-slate-950 px-4 py-2 text-center text-xs font-semibold text-white shadow-2xl ring-1 ring-slate-600" role="status">
           {toast}
         </div>
       )}

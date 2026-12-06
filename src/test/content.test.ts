@@ -1,0 +1,154 @@
+import { describe, expect, it } from 'vitest';
+import { analyze } from '../analysis/engine';
+import { buildInsights } from '../analysis/insights';
+import { CHALLENGES } from '../data/challenges';
+import { LESSONS } from '../data/lessons';
+import { applyStep, buildScene, buildSequence, SCENE_FORMAT } from '../data/scene';
+import { PITCH, dist, toMetres } from '../lib/pitch';
+import type { Scene } from '../types/tactics';
+
+const A = (scene: Scene) => analyze(SCENE_FORMAT, scene);
+const lane = (scene: Scene, to: string) => A(scene).lanes.find((l) => l.to.id === to)!;
+const scenesOf = (id: string) => {
+  const l = LESSONS.find((x) => x.id === id)!;
+  return buildSequence(l.setup, l.steps, id);
+};
+
+function sane(scene: Scene, name: string) {
+  const spec = PITCH[SCENE_FORMAT];
+  for (const p of scene.players) {
+    expect(p.x, `${name} ${p.id} x`).toBeGreaterThanOrEqual(1);
+    expect(p.x, `${name} ${p.id} x`).toBeLessThanOrEqual(99);
+    expect(p.y, `${name} ${p.id} y`).toBeGreaterThanOrEqual(1);
+    expect(p.y, `${name} ${p.id} y`).toBeLessThanOrEqual(99);
+  }
+  for (let i = 0; i < scene.players.length; i++)
+    for (let j = i + 1; j < scene.players.length; j++) {
+      const d = dist(toMetres(spec, scene.players[i]), toMetres(spec, scene.players[j]));
+      expect(d, `${name}: ${scene.players[i].id} overlaps ${scene.players[j].id}`).toBeGreaterThan(3.1);
+    }
+}
+
+describe('lessons', () => {
+  for (const l of LESSONS) {
+    it(`${l.id}: scenes are valid`, () => {
+      const scenes = buildSequence(l.setup, l.steps, l.id);
+      scenes.forEach((s, i) => {
+        sane(s, `${l.id}[${i}]`);
+        expect(A(s).carrier, `${l.id}[${i}] has a ball carrier`).not.toBeNull();
+        for (const f of l.steps[i].focus ?? []) expect(s.players.some((p) => p.id === f)).toBe(true);
+      });
+      for (const c of l.challenges) expect(CHALLENGES.some((x) => x.id === c), c).toBe(true);
+    });
+  }
+
+  it('big-pitch: narrow then wide, lane to the striker opens', () => {
+    const s = scenesOf('big-pitch');
+    expect(A(s[0]).shape.home.width).toBeLessThan(30);
+    expect(A(s[0]).lanes.filter((l) => l.status === 'open' && l.progress > 4).length).toBe(0);
+    expect(A(s[1]).shape.home.width).toBeGreaterThan(58);
+    expect(lane(s[2], 'h9').status).toBe('open');
+  });
+
+  it('small-pitch: stretched then compact then shifted', () => {
+    const s = scenesOf('small-pitch');
+    expect(A(s[0]).shape.home.depth).toBeGreaterThan(40);
+    expect(buildInsights(A(s[0])).some((i) => i.id === 'gap')).toBe(true);
+    expect(A(s[1]).shape.home.depth).toBeLessThan(26);
+    expect(buildInsights(A(s[2])).some((i) => i.id === 'shift')).toBe(false);
+  });
+
+  it('lanes: blocked, open, blocked again', () => {
+    const s = scenesOf('lanes');
+    expect(lane(s[0], 'h6').status).toBe('blocked');
+    expect(lane(s[0], 'h6').blocker?.id).toBe('a10');
+    expect(lane(s[1], 'h6').status).toBe('open');
+    expect(lane(s[2], 'h6').status).toBe('blocked');
+  });
+
+  it('between-lines: U-shape has no forward pass, pocket pass breaks the midfield', () => {
+    const s = scenesOf('between-lines');
+    expect(buildInsights(A(s[0])).some((i) => i.id === 'no-forward')).toBe(true);
+    expect(lane(s[0], 'h9').status).toBe('blocked');
+    const l = lane(s[1], 'h10');
+    expect(l.status).toBe('open');
+    expect(l.packing).toBe(6);
+    expect(l.breaks).toBe('midfield');
+  });
+
+  it('third-man: direct blocked, wall open, lay-off open', () => {
+    const s = scenesOf('third-man');
+    expect(lane(s[0], 'h8').status).toBe('blocked');
+    expect(lane(s[0], 'h6').status).toBe('open');
+    expect(lane(s[1], 'h8').status).toBe('open');
+  });
+
+  it('two-v-one: overlap and underlap are open and onside', () => {
+    const s = scenesOf('two-v-one');
+    for (const i of [1, 2]) {
+      expect(lane(s[i], 'h2').status, `step ${i}`).toBe('open');
+      expect(lane(s[i], 'h2').offside, `step ${i}`).toBe(false);
+    }
+  });
+
+  it('pressing: no pressure, then every short pass closed', () => {
+    const s = scenesOf('pressing');
+    expect(A(s[0]).pressure.dist).toBeGreaterThan(8);
+    const a = A(s[1]);
+    expect(a.pressure.dist).toBeLessThan(4);
+    // The long pass back to the goalkeeper stays on: a press forces play backward, it cannot close everything.
+    expect(a.lanes.filter((l) => l.status === 'open' && l.progress > -10).map((l) => l.to.id)).toEqual([]);
+  });
+
+  it('offside-line: onside, offside, onside', () => {
+    const s = scenesOf('offside-line');
+    const off = (i: number) => A(s[i]).offside.away.players.map((p) => p.id);
+    expect(off(0)).toEqual([]);
+    expect(buildInsights(A(s[0])).some((i) => i.id === 'stagger')).toBe(true);
+    expect(off(1)).toEqual(['a9']);
+    expect(off(2)).toEqual([]);
+  });
+
+  it('rest-defence: counter-press closes forward passes', () => {
+    const s = scenesOf('rest-defence');
+    expect(A(s[0]).offside.home.players).toEqual([]);
+    const a = A(s[1]);
+    expect(a.pressure.dist).toBeLessThan(4);
+    expect(a.lanes.filter((l) => l.status === 'open' && l.progress > 3).map((l) => l.to.id)).toEqual([]);
+  });
+});
+
+describe('challenges', () => {
+  for (const c of CHALLENGES) {
+    it(`${c.id}`, () => {
+      const scene = buildScene(c.setup, c.id);
+      sane(scene, c.id);
+      const a = A(scene);
+      expect(LESSONS.some((l) => l.id === c.lesson)).toBe(true);
+      expect(a.carrier, 'carrier').not.toBeNull();
+      if (c.kind === 'pass') {
+        expect(a.carrier!.team).toBe('home');
+        const best = a.lanes.find((l) => l.to.id === c.best)!;
+        expect(best.status, 'best pass').toBe('open');
+        for (const [id, text] of Object.entries(c.why)) {
+          const l = a.lanes.find((x) => x.to.id === id)!;
+          expect(l, id).toBeDefined();
+          if (text.startsWith('Blocked')) expect(l.status, `${id} should be blocked`).toBe('blocked');
+          else if (text.startsWith('Safe')) expect(l.status, `${id} should be open`).toBe('open');
+        }
+        // Nothing the engine rates clearly higher than the intended answer.
+        const top = a.lanes[0];
+        expect(top.to.id === c.best || top.score - best.score < 1.5, `engine prefers ${top.to.id} (${top.score.toFixed(1)} v ${best.score.toFixed(1)})`).toBe(true);
+      } else if (c.kind === 'pick') {
+        for (const id of [...c.answers, ...Object.keys(c.why)]) expect(scene.players.some((p) => p.id === id), id).toBe(true);
+        if (c.id === 'spot-offside') expect(a.offside.away.players.map((p) => p.id)).toEqual(c.answers);
+      } else {
+        expect(c.goals.every((g) => g.test(a)), 'start must not already be solved').toBe(false);
+        const solved = applyStep(scene, { move: c.solution }, 'sol');
+        sane(solved, `${c.id} solution`);
+        for (const g of c.goals) expect(g.test(A(solved)), g.label).toBe(true);
+        for (const id of Object.keys(c.solution)) expect(c.movable).toContain(id);
+      }
+    });
+  }
+});

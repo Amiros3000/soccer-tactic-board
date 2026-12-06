@@ -1,32 +1,64 @@
-# React + TypeScript + Vite
+# Soccer Tactic Board
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A tactic board that coaches you back. Move the players and it tells you what a coach would see: which passes are open, where the gaps are, who is offside, who is free.
 
-Currently, two official plugins are available:
+It has three modes.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+| Mode | What it is for |
+| --- | --- |
+| **Board** | A free board. Drag players and the ball, draw passes and runs, build a move in phases and play it as an animation. A coach panel reads the position live. |
+| **Learn** | Twelve short lessons, from the map of the pitch to pressing and rest defence. Each one plays a real situation step by step, with the idea first in plain words and then in the precise terms. |
+| **Train** | Eleven challenges with one decision each: pick the pass, fix the shape, spot the offside. You answer first, then the board shows why. |
 
-## React Compiler
+## The lenses
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Lenses are overlays that draw the analysis on the pitch. They work in every mode and update while you drag.
 
-## Expanding the Oxlint configuration
+| Lens | Shows |
+| --- | --- |
+| Passing | Lanes from the ball carrier to every teammate (open, risky, blocked), each defender's cover shadow, and how many opponents a pass takes out ("packing"). |
+| Space | Which team is closer to each patch of grass. |
+| Shape | Each team's outline, width and depth in metres, and its defensive, midfield and attacking lines. |
+| Zones | Thirds, the five vertical lanes, half-spaces and Zone 14. |
+| Offside | The offside line for the team in possession and who is beyond it. |
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+## How the analysis works
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+Positions are stored as percentages of the pitch and converted to metres (105 x 68 for 11v11, 55 x 37 for 7v7), so every number on screen is a real distance. Blue always attacks to the right.
+
+The models are simple on purpose, so you can understand and question them:
+
+- **Passing lanes.** A defender can cut out a ground pass if they are within `0.8 + 0.15 x distance` metres of the line of the pass. Near the passer a defender covers almost nothing, far away a lot. Forward passes over about 34 m count as long balls in the air.
+- **Space.** Nearest player wins. It ignores speed and direction.
+- **Offside.** Second-last defender, the ball or the halfway line, whichever is closest to the goal line.
+- **Coach's read.** A set of rules on top of these numbers (`src/analysis/insights.ts`), for example "more than 14 m between defence and midfield".
+
+These are teaching tools, not match-grade tracking models.
+
+## Development
+
+```bash
+npm install
+npm run dev      # start the dev server
+npm test         # check every lesson and challenge against the engine
+npm run build    # type-check and build to dist/
+npm run lint
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Stack: Vite, React 19, TypeScript, Tailwind v4. It is a PWA, so it works offline once loaded. Boards and progress are saved in the browser (localStorage). "Share" packs a board into the link itself, so there is no server.
+
+### Where things are
+
+| Path | Contents |
+| --- | --- |
+| `src/analysis/engine.ts` | The tactical engine: lanes, shape, offside, space. Pure functions. |
+| `src/analysis/insights.ts` | The rules behind the coach's remarks. |
+| `src/data/lessons.ts` | Lesson text and scenes. |
+| `src/data/challenges.ts` | Challenges, their goals and solutions. |
+| `src/data/scene.ts` | The small language used to write a match situation by hand. |
+| `src/components/Pitch.tsx` | Pitch drawing, lenses and all pointer interaction. |
+| `src/test/content.test.ts` | Tests that every claim a lesson makes is true in the engine and every challenge is solvable. |
+
+### Adding a lesson or challenge
+
+Players are named by team and shirt number: `h6` is Blue 6, `a9` is Red 9. Coordinates are `[x, y]` in percent: `x` runs from Blue's left touchline (0) to the right (100), `y` from the goal Blue attacks (0) to Blue's own goal (100). Add an entry to `lessons.ts` or `challenges.ts`, then run `npm test`. The tests fail if players overlap, if a pass you call "blocked" is open in the engine, or if a challenge cannot be solved by its own solution.

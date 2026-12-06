@@ -5,6 +5,8 @@ import { defineConfig } from 'vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Relative paths, so the build works from any folder (GitHub Pages, a sub-path, a file host).
+  base: './',
   plugins: [
     react(),
     tailwindcss(),
@@ -14,7 +16,9 @@ export default defineConfig({
       manifest: {
         name: 'Soccer Tactic Board',
         short_name: 'Tactic Board',
-        description: 'Offline soccer tactic board for coaches',
+        description: 'A tactic board that teaches you to read the game: live analysis, lessons and challenges.',
+        start_url: './',
+        scope: './',
         theme_color: '#0f172a',
         background_color: '#0f172a',
         display: 'standalone',

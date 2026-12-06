@@ -12,7 +12,8 @@ export function loadSavedBoards(): TacticBoard[] {
     const raw = localStorage.getItem(BOARDS_KEY);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as TacticBoard[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as TacticBoard[]).filter((b) => b && Array.isArray(b.phases) && b.phases.length > 0);
   } catch {
     return [];
   }
@@ -71,14 +72,16 @@ export function decodeBoardFromHash(hash: string): TacticBoard | null {
     const json = decompressFromEncodedURIComponent(payload);
     if (!json) return null;
     const parsed: unknown = JSON.parse(json);
-    if (
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      !Array.isArray((parsed as TacticBoard).phases) ||
-      typeof (parsed as TacticBoard).title !== 'string'
-    ) {
-      return null;
-    }
+    const b = parsed as TacticBoard;
+    const ok =
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      typeof b.title === 'string' &&
+      (b.format === '11v11' || b.format === '7v7') &&
+      Array.isArray(b.phases) &&
+      b.phases.length > 0 &&
+      b.phases.every((p) => Array.isArray(p.players) && Array.isArray(p.annotations) && typeof p.ball?.x === 'number');
+    if (!ok) return null;
     return parsed as TacticBoard;
   } catch {
     return null;

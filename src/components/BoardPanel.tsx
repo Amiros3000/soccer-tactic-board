@@ -1,0 +1,196 @@
+import { useState } from 'react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Eye, EyeOff, Info, X } from 'lucide-react';
+import type { LensId, PitchFormat, PlayerLine, PlayerToken, TeamId } from '../types/tactics';
+import type { Analysis, Control } from '../analysis/engine';
+import { label } from '../analysis/engine';
+import type { Insight } from '../analysis/insights';
+import { formationNames, formationsFor } from '../data/formations';
+import LensBar from './LensBar';
+
+interface BoardPanelProps {
+  analysis: Analysis;
+  control: Control;
+  insights: Insight[];
+  activeInsight: string | null;
+  onInsight: (insight: Insight) => void;
+  lenses: LensId[];
+  onToggleLens: (id: LensId) => void;
+  selected: PlayerToken | null;
+  onEditPlayer: (patch: Partial<PlayerToken>) => void;
+  onDeselect: () => void;
+  format: PitchFormat;
+  onFormat: (f: PitchFormat) => void;
+  homeFormation: string;
+  awayFormation: string;
+  onFormation: (team: TeamId, name: string) => void;
+  showAway: boolean;
+  onToggleAway: () => void;
+}
+
+const TONE = {
+  warn: { icon: AlertTriangle, cls: 'border-amber-500/40 bg-amber-500/10', ic: 'text-amber-400' },
+  good: { icon: CheckCircle2, cls: 'border-emerald-500/40 bg-emerald-500/10', ic: 'text-emerald-400' },
+  info: { icon: Info, cls: 'border-slate-600 bg-slate-800/60', ic: 'text-sky-400' },
+} as const;
+
+const input = 'rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs font-semibold text-white outline-none focus:border-emerald-400';
+const h3 = 'mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400';
+
+export default function BoardPanel(p: BoardPanelProps) {
+  const [setupOpen, setSetupOpen] = useState(false);
+  const a = p.analysis;
+  const open = a.lanes.filter((l) => l.status === 'open').length;
+  const stats: [string, string][] = [
+    ['On the ball', a.carrier ? label(a.carrier) : 'Nobody'],
+    ['Open passes', a.carrier ? `${open} of ${a.lanes.length}` : '-'],
+    ['Blue shape', a.shape.home.outfield.length ? `${Math.round(a.shape.home.width)} m wide, ${Math.round(a.shape.home.depth)} m deep` : '-'],
+    ['Near the ball', `${a.around.home.length} Blue v ${a.around.away.length} Red`],
+    ['Space', `Blue ${p.control.share.home}% · Red ${p.control.share.away}%`],
+  ];
+  const note = (name: string) => formationsFor(p.format)[name]?.note;
+
+  return (
+    <div className="space-y-4 p-3">
+      {p.selected && (
+        <section className="rounded-xl border border-slate-600 bg-slate-800/70 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-xs font-bold text-white">
+              {label(p.selected)} {p.selected.role ? <span className="font-normal text-slate-400">· {p.selected.role}</span> : null}
+            </h3>
+            <button type="button" onClick={p.onDeselect} aria-label="Close player editor" className="rounded p-0.5 text-slate-400 hover:text-white">
+              <X size={15} />
+            </button>
+          </div>
+          <div className="flex gap-2">
+            <input
+              type="number"
+              min={1}
+              max={99}
+              value={p.selected.number}
+              onChange={(e) => p.onEditPlayer({ number: Math.min(99, Math.max(1, parseInt(e.target.value, 10) || 1)) })}
+              aria-label="Shirt number"
+              className={`${input} w-14`}
+            />
+            <input
+              type="text"
+              value={p.selected.name ?? ''}
+              onChange={(e) => p.onEditPlayer({ name: e.target.value || undefined })}
+              placeholder="Name"
+              aria-label="Player name"
+              maxLength={14}
+              className={`${input} min-w-0 flex-1`}
+            />
+            <select value={p.selected.line} onChange={(e) => p.onEditPlayer({ line: e.target.value as PlayerLine })} aria-label="Line" className={input}>
+              {(['GK', 'DEF', 'MID', 'ATT'] as PlayerLine[]).map((l) => (
+                <option key={l}>{l}</option>
+              ))}
+            </select>
+          </div>
+        </section>
+      )}
+
+      <section>
+        <h3 className={h3}>Lenses</h3>
+        <LensBar active={p.lenses} onToggle={p.onToggleLens} />
+      </section>
+
+      <section>
+        <h3 className={h3}>Coach's read of Blue</h3>
+        <div className="space-y-2">
+          {p.insights.length === 0 && <p className="text-xs text-slate-400">Nothing unusual. Move a player or the ball and this updates live.</p>}
+          {p.insights.map((ins) => {
+            const t = TONE[ins.tone];
+            const Icon = t.icon;
+            const active = p.activeInsight === ins.id;
+            return (
+              <button
+                key={ins.id}
+                type="button"
+                onClick={() => p.onInsight(ins)}
+                aria-pressed={active}
+                className={`block w-full rounded-xl border p-2.5 text-left transition-colors ${t.cls} ${active ? 'ring-2 ring-yellow-300/70' : 'hover:brightness-125'}`}
+              >
+                <span className="flex items-start gap-2">
+                  <Icon size={15} className={`mt-0.5 shrink-0 ${t.ic}`} />
+                  <span>
+                    <span className="block text-xs font-bold text-white">{ins.title}</span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-slate-300">{ins.text}</span>
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-2 text-[11px] text-slate-500">Tap a remark to see it on the pitch.</p>
+      </section>
+
+      <section>
+        <h3 className={h3}>Numbers</h3>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+          {stats.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-slate-400">{k}</dt>
+              <dd className="text-right font-semibold text-slate-100">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section className="rounded-xl border border-slate-700">
+        <button type="button" onClick={() => setSetupOpen((v) => !v)} aria-expanded={setupOpen} className="flex w-full items-center justify-between px-3 py-2 text-xs font-bold text-slate-200">
+          <span>
+            Teams and formations{' '}
+            <span className="font-normal text-slate-400">
+              · {p.homeFormation}
+              {p.showAway ? ` v ${p.awayFormation}` : ''}
+            </span>
+          </span>
+          <ChevronDown size={15} className={`transition-transform ${setupOpen ? 'rotate-180' : ''}`} />
+        </button>
+        {setupOpen && (
+          <div className="space-y-3 border-t border-slate-700 p-3">
+            <div className="flex overflow-hidden rounded-lg border border-slate-700" role="group" aria-label="Pitch format">
+              {(['11v11', '7v7'] as PitchFormat[]).map((f) => (
+                <button key={f} type="button" onClick={() => p.onFormat(f)} aria-pressed={p.format === f} className={`flex-1 py-1.5 text-xs font-bold ${p.format === f ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300'}`}>
+                  {f}
+                </button>
+              ))}
+            </div>
+            <label className="block text-xs font-semibold text-slate-300">
+              <span className="mb-1 flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-full bg-blue-500" /> Blue (your team)
+              </span>
+              <select value={p.homeFormation} onChange={(e) => p.onFormation('home', e.target.value)} className={`${input} w-full`}>
+                {formationNames(p.format).map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+              {note(p.homeFormation) && <span className="mt-1 block font-normal leading-relaxed text-slate-400">{note(p.homeFormation)}</span>}
+            </label>
+            <div className="text-xs font-semibold text-slate-300">
+              <span className="mb-1 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <span className="inline-block h-2.5 w-2.5 rounded-full bg-red-500" /> Red (opponent)
+                </span>
+                <button type="button" onClick={p.onToggleAway} aria-pressed={p.showAway} className="flex items-center gap-1 rounded px-1.5 py-0.5 text-slate-400 hover:text-white">
+                  {p.showAway ? <Eye size={13} /> : <EyeOff size={13} />} {p.showAway ? 'Shown' : 'Hidden'}
+                </button>
+              </span>
+              {p.showAway && (
+                <>
+                  <select value={p.awayFormation} onChange={(e) => p.onFormation('away', e.target.value)} aria-label="Red formation" className={`${input} w-full`}>
+                    {formationNames(p.format).map((n) => (
+                      <option key={n}>{n}</option>
+                    ))}
+                  </select>
+                  {note(p.awayFormation) && <span className="mt-1 block font-normal leading-relaxed text-slate-400">{note(p.awayFormation)}</span>}
+                </>
+              )}
+            </div>
+            <p className="text-[11px] leading-relaxed text-slate-500">Choosing a formation resets that team's positions in this phase.</p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
