@@ -48,3 +48,14 @@ body {
     animation: none;
   }
 }
+
+/* Timed challenges: the bar empties over the time limit (starts after the scene has settled). */
+@keyframes countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.countdown {
+  transform-origin: left;
+  animation: countdown linear 0.7s both;
+  animation-delay: 0.7s;
+}

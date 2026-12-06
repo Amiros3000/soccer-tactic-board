@@ -88,6 +88,7 @@ export default function Pitch(props: PitchProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [vertical, setVertical] = useState(false);
+  const [box, setBox] = useState({ w: 0, h: 0 });
   const [drag, setDrag] = useState<{ kind: 'player'; id: string } | { kind: 'ball' } | null>(null);
   const [draft, setDraft] = useState<{ type: AnnotationType; points: Pt[] } | null>(null);
   const tap = useRef<{ id: string | null; x: number; y: number; moved: boolean } | null>(null);
@@ -95,7 +96,10 @@ export default function Pitch(props: PitchProps) {
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => setVertical(el.clientHeight > el.clientWidth * 1.05));
+    const ro = new ResizeObserver(() => {
+      setVertical(el.clientHeight > el.clientWidth * 1.05);
+      setBox({ w: el.clientWidth, h: el.clientHeight });
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -119,7 +123,10 @@ export default function Pitch(props: PitchProps) {
   };
 
   const visible = scene.players.filter((p) => p.team === 'home' || showAwayTeam);
-  const tokenR = 17.5 * s;
+  // On a small screen the tokens grow so a finger can hit them and the numbers stay readable.
+  const pxPerUnit = box.w ? Math.min(box.w / (vbW + 2 * M), box.h / (vbH + 2 * M)) : 1;
+  const boost = clamp(8.5 / (17.5 * s * pxPerUnit), 1, 1.45);
+  const tokenR = 17.5 * s * boost;
 
   const handleDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (!interactive) return;
@@ -560,7 +567,7 @@ export default function Pitch(props: PitchProps) {
               {p.id === selectedId && <circle r={tokenR + 6 * s} fill="none" stroke="#ffffff" strokeWidth={2.5 * s} strokeDasharray={`${5 * s} ${4 * s}`} />}
               {p.id === carrierId && <circle r={tokenR + 4 * s} fill="none" stroke="#ffffff" strokeWidth={3 * s} opacity={0.9} />}
               <circle r={tokenR} fill={fill} stroke="#ffffff" strokeWidth={2.2 * s} />
-              <text textAnchor="middle" dominantBaseline="central" fontSize={17 * s} fontWeight={700} fill="#ffffff" style={{ pointerEvents: 'none' }}>
+              <text textAnchor="middle" dominantBaseline="central" fontSize={17 * s * boost} fontWeight={700} fill="#ffffff" style={{ pointerEvents: 'none' }}>
                 {p.number}
               </text>
               {p.name ? (

@@ -1,11 +1,18 @@
 import { useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, Eye, EyeOff, Info, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Eye, EyeOff, HelpCircle, Info, X, XCircle } from 'lucide-react';
 import type { LensId, PitchFormat, PlayerLine, PlayerToken, TeamId } from '../types/tactics';
 import type { Analysis, Control } from '../analysis/engine';
 import { label } from '../analysis/engine';
 import type { Insight } from '../analysis/insights';
 import { formationNames, formationsFor } from '../data/formations';
 import LensBar from './LensBar';
+
+/** "Quiz me": the lanes are hidden, the user picks a pass, the engine answers. */
+export interface Quiz {
+  done: boolean;
+  tone: 'good' | 'ok' | 'bad';
+  text: string;
+}
 
 interface BoardPanelProps {
   analysis: Analysis;
@@ -27,6 +34,10 @@ interface BoardPanelProps {
   onToggleAway: () => void;
   offside: boolean;
   onToggleOffside: () => void;
+  quiz: Quiz | null;
+  canQuiz: boolean;
+  onStartQuiz: () => void;
+  onEndQuiz: () => void;
 }
 
 const TONE = {
@@ -91,11 +102,56 @@ export default function BoardPanel(p: BoardPanelProps) {
         </section>
       )}
 
+      <section className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
+        {!p.quiz && (
+          <>
+            <button
+              type="button"
+              onClick={p.onStartQuiz}
+              className={`flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold ${p.canQuiz ? 'bg-sky-500 text-white hover:bg-sky-400' : 'bg-slate-700 text-slate-400'}`}
+            >
+              <HelpCircle size={14} /> Quiz me on this position
+            </button>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+              {p.canQuiz ? 'The pass lanes hide. You pick the pass, then the board shows what it would play.' : 'Works when a Blue player has the ball and at least two teammates to pass to.'}
+            </p>
+          </>
+        )}
+        {p.quiz && !p.quiz.done && (
+          <>
+            <p className="text-xs font-bold text-white">{a.carrier ? label(a.carrier) : 'Blue'} has the ball. Where should the pass go?</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-300">Tap a Blue teammate on the pitch. The coach's read is hidden until you answer.</p>
+            <button type="button" onClick={p.onEndQuiz} className="mt-2 text-[11px] font-semibold text-slate-400 underline hover:text-white">
+              Cancel
+            </button>
+          </>
+        )}
+        {p.quiz?.done && (
+          <div role="status">
+            <p className="flex items-start gap-2 text-xs leading-relaxed text-slate-100">
+              {p.quiz.tone === 'bad' ? (
+                <XCircle size={15} className="mt-0.5 shrink-0 text-red-400" />
+              ) : (
+                <CheckCircle2 size={15} className={`mt-0.5 shrink-0 ${p.quiz.tone === 'good' ? 'text-emerald-400' : 'text-amber-400'}`} />
+              )}
+              <span>{p.quiz.text}</span>
+            </p>
+            <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
+              This is a simple model. It knows distance, lanes and space. It does not know speed, weak feet or who is tired. If you disagree, ask yourself why.
+            </p>
+            <button type="button" onClick={p.onEndQuiz} className="mt-2 rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-slate-400">
+              Done
+            </button>
+          </div>
+        )}
+      </section>
+
       <section>
         <h3 className={h3}>Lenses</h3>
         <LensBar active={p.lenses} onToggle={p.onToggleLens} offsideRule={p.offside} />
       </section>
 
+      {!(p.quiz && !p.quiz.done) && (
       <section>
         <h3 className={h3}>Coach's read of Blue</h3>
         <div className="space-y-2">
@@ -125,6 +181,7 @@ export default function BoardPanel(p: BoardPanelProps) {
         </div>
         <p className="mt-2 text-[11px] text-slate-500">Tap a remark to see it on the pitch.</p>
       </section>
+      )}
 
       <section>
         <h3 className={h3}>Numbers</h3>

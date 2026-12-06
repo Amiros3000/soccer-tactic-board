@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Circle, Lightbulb, RotateCcw, Star, XCircle } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, Circle, Lightbulb, RotateCcw, Star, Timer, XCircle } from 'lucide-react';
 import { CHALLENGES } from '../data/challenges';
 import type { Challenge } from '../data/challenges';
 import { lessonById } from '../data/lessons';
@@ -23,6 +23,11 @@ interface TrainPanelProps {
   onReset: () => void;
   onShowAnswer: () => void;
   onLesson: (id: string) => void;
+  timed: boolean;
+  onToggleTimed: () => void;
+  /** Timestamp when the clock runs out, or null when no clock is running. */
+  deadline: number | null;
+  timeLimit: number;
 }
 
 const KIND: Record<Challenge['kind'], string> = { pass: 'Choose the pass', pick: 'Spot the player', move: 'Fix the position' };
@@ -49,6 +54,20 @@ export default function TrainPanel(p: TrainPanelProps) {
             {done} of {CHALLENGES.length} solved
           </p>
         </div>
+        <button
+          type="button"
+          onClick={p.onToggleTimed}
+          aria-pressed={p.timed}
+          className={`flex w-full items-start gap-2 rounded-xl border p-2.5 text-left ${p.timed ? 'border-amber-400/60 bg-amber-500/10' : 'border-slate-700 hover:border-slate-500'}`}
+        >
+          <Timer size={16} className={`mt-0.5 shrink-0 ${p.timed ? 'text-amber-300' : 'text-slate-400'}`} />
+          <span>
+            <span className="block text-xs font-bold text-white">Match speed: {p.timed ? 'on' : 'off'}</span>
+            <span className="block text-[11px] leading-relaxed text-slate-400">
+              {p.timeLimit} seconds for pass and spot challenges. In a match you have even less. Turn it on once the untimed version feels easy.
+            </span>
+          </span>
+        </button>
         {next && (
           <button type="button" onClick={() => p.onOpen(next.id)} className={`${primary} w-full`}>
             {done === 0 ? 'Start the first challenge' : `Next: ${next.title}`} <ArrowRight size={14} />
@@ -94,6 +113,11 @@ export default function TrainPanel(p: TrainPanelProps) {
           {idx + 1} of {CHALLENGES.length} · {KIND[c.kind]}
         </p>
         <h2 className="mt-0.5 text-sm font-bold text-white">{c.title}</h2>
+        {p.deadline && !p.solved && (
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-700" role="timer" aria-label={`${p.timeLimit} seconds to answer`}>
+            <div key={p.deadline} className="countdown h-full rounded-full bg-amber-400" style={{ animationDuration: `${p.timeLimit}s` }} />
+          </div>
+        )}
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">

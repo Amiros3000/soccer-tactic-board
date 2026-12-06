@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ChevronDown, ClipboardList, FolderOpen, PanelRightClose, PanelRightOpen, Plus, Share2, Target, Trash2 } from 'lucide-react';
+import { BookOpen, ChevronDown, ClipboardList, FolderOpen, HelpCircle, PanelRightClose, PanelRightOpen, Plus, Share2, Target, Trash2 } from 'lucide-react';
 import Pitch from './components/Pitch';
 import type { Mark } from './components/Pitch';
 import ToolDock from './components/ToolDock';
@@ -8,6 +8,8 @@ import BoardPanel from './components/BoardPanel';
 import LearnPanel from './components/LearnPanel';
 import TrainPanel from './components/TrainPanel';
 import type { Feedback } from './components/TrainPanel';
+import type { Quiz } from './components/BoardPanel';
+import HelpSheet from './components/HelpSheet';
 import type { Annotation, LensId, PitchFormat, PlayerToken, Scene, TacticBoard, TacticalPhase, TeamId, ToolId } from './types/tactics';
 import { newId } from './types/tactics';
 import { buildPlayers, defaultFormation, reshapeTeam } from './data/formations';
@@ -34,6 +36,9 @@ import {
 
 type Mode = 'board' | 'learn' | 'train';
 
+/** Seconds to answer a pass or pick challenge in timed mode. */
+const TIME_LIMIT = 10;
+
 function createDefaultBoard(format: PitchFormat = '11v11'): TacticBoard {
   const hf = defaultFormation(format, 'home');
   const af = defaultFormation(format, 'away');
@@ -57,7 +62,7 @@ function loadInitialBoard(): TacticBoard {
   if (sharedBoard) return sharedBoard;
   const boards = loadSavedBoards();
   const currentId = loadCurrentBoardId();
-  return boards.find((b) => b.id === currentId) ?? boards[0] ?? createDefaultBoard();
+  return boards.find((b) => b.id === currentId) ?? boards[0] ?? createDefaultBoard(loadProgress().format);
 }
 
 const lessonScenes = new Map<string, Scene[]>();
@@ -116,6 +121,10 @@ export default function App() {
   const [usedAnswer, setUsedAnswer] = useState(false);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [marks, setMarks] = useState<Record<string, Mark>>({});
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const [quiz, setQuiz] = useState<Quiz | null>(null);
+  const [help, setHelp] = useState(false);
+  const [game, setGame] = useState<PitchFormat>(() => loadProgress().format ?? '7v7');
 
   const [, setHistTick] = useState(0);
   const past = useRef<TacticBoard[]>([]);
@@ -205,6 +214,7 @@ export default function App() {
   const feet = (p: PlayerToken) => ({ x: p.x + 0.6, y: p.y + (p.team === 'home' ? -0.8 : 0.8) });
 
   const movePlayer = (id: string, x: number, y: number) => {
+    if (quiz) endQuiz();
     updateScene((s) => {
       const pl = s.players.find((p) => p.id === id);
       if (!pl) return s;
@@ -216,6 +226,7 @@ export default function App() {
   };
 
   const moveBall = (x: number, y: number) => {
+    if (quiz) endQuiz();
     updateScene((s) => {
       // Snap to a player's feet when dropped close to one.
       let best: PlayerToken | null = null;
@@ -352,6 +363,7 @@ export default function App() {
   // ---------- Saved boards and sharing ----------
   const newBoard = () => {
     setBoard(createDefaultBoard(board.format));
+    setQuiz(null);
     setPhaseIndex(0);
     setSavedOpen(false);
     setSelectedId(null);
@@ -435,6 +447,7 @@ export default function App() {
     setUsedAnswer(false);
     setFeedback(null);
     setMarks({});
+    setDeadline(progress.timed && c.kind !== 'move' && !welcome ? Date.now() + TIME_LIMIT * 1000 + 700 : null);
     setTool('select');
     setPanelOpen(true);
   };
@@ -442,6 +455,7 @@ export default function App() {
   const completeChallenge = (id: string, firstTry: boolean) => {
     const c = challengeById(id)!;
     setSolved(true);
+    setDeadline(null);
     setStageLenses([...new Set([...c.lenses, ...c.reveal])]);
     setFocus([]);
     setProgress((p) => ({
@@ -464,9 +478,11 @@ export default function App() {
         completeChallenge(c.id, attempts === 0);
       } else if (c.ok?.includes(id)) {
         setAttempts((n) => n + 1);
+        setDeadline(null);
         setFeedback({ tone: 'ok', text: `${why} There is an even better pass. Try again.` });
       } else {
         setAttempts((n) => n + 1);
+        setDeadline(null);
         setMarks((m) => ({ ...m, [id]: 'bad' }));
         setFeedback({ tone: 'bad', text: why });
       }
@@ -478,6 +494,7 @@ export default function App() {
         completeChallenge(c.id, attempts === 0);
       } else {
         setAttempts((n) => n + 1);
+        setDeadline(null);
         setMarks((m) => ({ ...m, [id]: 'bad' }));
         setFeedback({ tone: 'bad', text: why });
       }
@@ -488,6 +505,7 @@ export default function App() {
     const c = challenge;
     if (!c || !stage) return;
     setUsedAnswer(true);
+    setDeadline(null);
     if (c.kind === 'move') {
       setStage(applyStep(stage, { move: c.solution }, 'sol', format));
       setNonce((n) => n + 1);
@@ -511,9 +529,71 @@ export default function App() {
     completeChallenge(challenge.id, !usedAnswer);
   }, [goals, challenge, solved, usedAnswer]);
 
+  // Timed mode: when the clock runs out the first-try star is gone, but the challenge stays open.
+  useEffect(() => {
+    if (!deadline) return;
+    const t = window.setTimeout(() => {
+      setDeadline(null);
+      setAttempts((n) => n + 1);
+      setFeedback({ tone: 'bad', text: 'Time is up. In a match that chance is gone. Now take your time and find the answer.' });
+    }, Math.max(0, deadline - Date.now()));
+    return () => window.clearTimeout(t);
+  }, [deadline]);
+
+  // ---------- Board quiz ----------
+  const quizLanes = settled.lanes.filter((l) => !l.offside);
+  const canQuiz = mode === 'board' && settled.possession === 'home' && quizLanes.length >= 2;
+
+  const startQuiz = () => {
+    if (!canQuiz) return showToast('Put the ball at the feet of a Blue player with at least two teammates to pass to.');
+    setSelectedId(null);
+    setActiveInsight(null);
+    setFocus([]);
+    setMarks({});
+    setTool('select');
+    setQuiz({ done: false, tone: 'ok', text: '' });
+  };
+
+  const answerQuiz = (id: string) => {
+    if (!quiz || quiz.done) return;
+    const player = phase.players.find((p) => p.id === id);
+    if (!player || player.team !== 'home' || id === settled.carrier?.id) return showToast('Tap a Blue teammate to pass to.');
+    const best = quizLanes[0];
+    const mine = settled.lanes.find((l) => l.to.id === id);
+    if (!best || !mine) return;
+    const praise = (l: Lane) =>
+      [
+        l.breaks ? `it goes through the ${l.breaks} line` : l.packing > 0 ? `it takes ${l.packing} opponent${l.packing === 1 ? '' : 's'} out of the game` : l.progress < -3 ? 'it is a safe way out of pressure' : 'it keeps the ball safely',
+        `Blue ${l.to.number} has ${Math.round(l.space)} m of space`,
+      ].join(' and ');
+    if (mine === best || (mine.status === 'open' && best.score - mine.score < 0.6)) {
+      setMarks({ [id]: 'good' });
+      const safe = quizLanes.find((l) => l.status === 'open');
+      const risk = mine.status === 'risky' ? ` It is a risky pass${mine.blocker ? `: ${label(mine.blocker)} is close to the lane` : ''}.${safe ? ` The safe choice is Blue ${safe.to.number}.` : ''}` : '';
+      setQuiz({ done: true, tone: 'good', text: `Yes. The board rates this pass highest: ${praise(mine)}.${risk}` });
+    } else {
+      const ok = mine.status === 'open' && !mine.offside;
+      setMarks({ [id]: ok ? 'good' : 'bad', [best.to.id]: 'good' });
+      setQuiz({
+        done: true,
+        tone: ok ? 'ok' : 'bad',
+        text: `${describeLane(mine)} The board prefers Blue ${best.to.number}: ${praise(best)}${best.status === 'risky' ? ', but it is the riskier pass' : ''}.`,
+      });
+    }
+    setFocus([best.to.id]);
+  };
+
+  function endQuiz() {
+    setQuiz(null);
+    setMarks({});
+    setFocus([]);
+  }
+
   // ---------- Mode switching ----------
   const switchMode = (m: Mode) => {
     setPlaying(false);
+    setQuiz(null);
+    setDeadline(null);
     setSelectedId(null);
     setFocus([]);
     setActiveInsight(null);
@@ -526,8 +606,12 @@ export default function App() {
 
   const dismissWelcome = (m: Mode) => {
     setWelcome(false);
-    setProgress((p) => ({ ...p, welcomed: true }));
-    if (m === 'learn') openLesson(LESSONS[0].id);
+    setProgress((p) => ({ ...p, welcomed: true, format: game }));
+    if (board.format !== game && board.phases.length === 1 && past.current.length === 0) {
+      setBoard((b) => ({ ...createDefaultBoard(game), id: b.id }));
+      setPhaseIndex(0);
+    }
+    if (m === 'learn') openLesson(game === '7v7' ? 'small-pitch' : LESSONS[0].id);
     else if (m === 'train') openChallenge(CHALLENGES[0].id);
     else setMode('board');
   };
@@ -567,7 +651,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const lenses: LensId[] = staged ? stageLenses : mode === 'board' ? boardLenses : [];
+  const quizHides = quiz && !quiz.done;
+  const lenses: LensId[] = staged ? stageLenses : mode === 'board' ? (quizHides ? boardLenses.filter((l) => l !== 'lanes') : quiz ? [...new Set<LensId>([...boardLenses, 'lanes'])] : boardLenses) : [];
   const movable = challenge ? new Set(challenge.kind === 'move' ? challenge.movable : []) : null;
   const interactive = !playing && !tween.moving && (mode === 'board' || staged !== null);
   const selected = mode === 'board' ? (phase.players.find((p) => p.id === selectedId) ?? null) : null;
@@ -653,6 +738,9 @@ export default function App() {
             <Share2 size={15} /> <span className="max-sm:hidden">Share</span>
           </button>
         )}
+        <button type="button" onClick={() => setHelp(true)} className={headBtn} title="How to use the board" aria-label="Help">
+          <HelpCircle size={15} />
+        </button>
         <button
           type="button"
           onClick={() => setPanelOpen((v) => !v)}
@@ -699,7 +787,7 @@ export default function App() {
                 ballMovable={!challenge}
                 highlight={focus}
                 selectedId={selected?.id ?? null}
-                marks={staged ? marks : {}}
+                marks={staged || quiz ? marks : {}}
                 annotationOpacity={tween.progress}
                 onGestureStart={gestureStart}
                 onMovePlayer={movePlayer}
@@ -708,6 +796,7 @@ export default function App() {
                 onEraseAnnotation={eraseAnnotation}
                 onTapPlayer={(id) => {
                   if (challenge) answer(id);
+                  else if (quiz) { if (id) answerQuiz(id); }
                   else if (mode === 'board') setSelectedId(id);
                 }}
               />
@@ -758,6 +847,10 @@ export default function App() {
                 onToggleAway={() => setBoard((b) => ({ ...b, showAwayTeam: !b.showAwayTeam }))}
                 offside={offsideRule}
                 onToggleOffside={() => setBoard((b) => ({ ...b, offside: !(b.offside ?? b.format === '11v11') }))}
+                quiz={quiz}
+                canQuiz={canQuiz}
+                onStartQuiz={startQuiz}
+                onEndQuiz={endQuiz}
               />
             )}
             {mode === 'learn' && (
@@ -789,6 +882,10 @@ export default function App() {
                 onReset={() => challenge && openChallenge(challenge.id)}
                 onShowAnswer={showAnswer}
                 onLesson={(id) => openLesson(id)}
+                timed={Boolean(progress.timed)}
+                onToggleTimed={() => setProgress((p) => ({ ...p, timed: !p.timed }))}
+                deadline={deadline}
+                timeLimit={TIME_LIMIT}
               />
             )}
           </aside>
@@ -801,9 +898,32 @@ export default function App() {
           <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl" role="dialog" aria-label="Welcome">
             <h1 className="text-lg font-bold">A tactic board that coaches you back</h1>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-300">
-              Move players and the board tells you what a coach would see: open passes, gaps, offside, who is free. Where do you want to start?
+              Move players and the board tells you what a coach would see: open passes, gaps, who is free.
             </p>
-            <div className="mt-4 space-y-2">
+            <p className="mt-4 text-xs font-bold uppercase tracking-wider text-slate-400">Which game do you play?</p>
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              {(
+                [
+                  ['7v7', 'Small pitch', 'Often no offside'],
+                  ['11v11', 'Full pitch', 'With offside'],
+                ] as const
+              ).map(([f, a, b]) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setGame(f)}
+                  aria-pressed={game === f}
+                  className={`rounded-xl border p-2.5 text-left ${game === f ? 'border-emerald-400 bg-emerald-500/15' : 'border-slate-700 hover:border-slate-500'}`}
+                >
+                  <span className="block text-sm font-bold">{f}</span>
+                  <span className="block text-[11px] text-slate-400">
+                    {a} · {b}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <p className="mt-4 text-xs font-bold uppercase tracking-wider text-slate-400">Where do you want to start?</p>
+            <div className="mt-1.5 space-y-2">
               {(
                 [
                   ['learn', BookOpen, 'Learn', `${LESSONS.length} short lessons, from the basics to pressing, with a part for 7v7. Best place to start.`],
@@ -828,6 +948,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {help && <HelpSheet onClose={() => setHelp(false)} />}
 
       {toast && (
         <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 rounded-full bg-slate-950 px-4 py-2 text-center text-xs font-semibold text-white shadow-2xl ring-1 ring-slate-600" role="status">

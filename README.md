@@ -62,3 +62,16 @@ Stack: Vite, React 19, TypeScript, Tailwind v4. It is a PWA, so it works offline
 ### Adding a lesson or challenge
 
 Players are named by team and shirt number: `h6` is Blue 6, `a9` is Red 9. Coordinates are `[x, y]` in percent: `x` runs from Blue's left touchline (0) to the right (100), `y` from the goal Blue attacks (0) to Blue's own goal (100). Add `format: '7v7'` to the setup for a small-sided scene. Add an entry to `lessons.ts` or `challenges.ts`, then run `npm test`. The tests fail if players overlap, if a pass you call "blocked" is open in the engine, or if a challenge cannot be solved by its own solution.
+
+## Extras
+
+- **Which game do you play?** The first screen asks 7v7 or 11v11. New boards start in that format.
+- **Quiz me** (Board): hides the pass lanes, you pick the pass, the engine answers. It is a simple model, not a coach.
+- **Match speed** (Train): an optional 10 second clock for pass and spot challenges.
+- **Help**: the "?" button lists every gesture.
+
+## CI and hosting
+
+`.github/workflows/ci.yml` runs the tests and the build on every pull request and on `main`.
+To publish with GitHub Pages: Settings > Pages > Source = "GitHub Actions", then add a repository variable `DEPLOY_PAGES` = `true`.
+Share links and "install as app" only work on real hosting like this.
