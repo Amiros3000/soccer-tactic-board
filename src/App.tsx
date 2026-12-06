@@ -92,6 +92,7 @@ export default function App() {
   const [speed, setSpeed] = useState(1);
   const [notesOpen, setNotesOpen] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [savedBoards, setSavedBoards] = useState<TacticBoard[]>(() => loadSavedBoards());
   const [toast, setToast] = useState<string | null>(null);
@@ -364,7 +365,9 @@ export default function App() {
   };
 
   const removeBoard = (id: string) => {
-    if (!window.confirm('Delete this saved board?')) return;
+    // Two taps instead of a browser dialog: the first arms the button, the second deletes.
+    if (confirmDelete !== id) return setConfirmDelete(id);
+    setConfirmDelete(null);
     setSavedBoards(deleteSavedBoard(id));
     if (id === board.id) newBoard();
   };
@@ -577,7 +580,7 @@ export default function App() {
   const headBtn = 'flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:text-white';
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-[#0b1220] text-white">
+    <div className="flex h-dvh flex-col overflow-hidden bg-[#0b1220] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)] text-white">
       {/* ---------- Header ---------- */}
       <header className="flex shrink-0 items-center gap-2 border-b border-slate-700/70 bg-slate-900 px-2 py-1.5">
         <nav className="flex shrink-0 overflow-hidden rounded-xl border border-slate-700" aria-label="Mode">
@@ -605,7 +608,7 @@ export default function App() {
               className="min-w-0 max-w-48 flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-bold outline-none focus:border-emerald-400 max-sm:hidden"
             />
             <div className="relative">
-              <button type="button" onClick={() => setSavedOpen((v) => !v)} aria-expanded={savedOpen} className={headBtn}>
+              <button type="button" onClick={() => { setSavedOpen((v) => !v); setConfirmDelete(null); }} aria-expanded={savedOpen} className={headBtn}>
                 <FolderOpen size={15} /> <span className="max-sm:hidden">Boards</span>
                 <ChevronDown size={13} className={`transition-transform ${savedOpen ? 'rotate-180' : ''}`} />
               </button>
@@ -624,8 +627,13 @@ export default function App() {
                             {b.format} · {b.phases.length} phase{b.phases.length === 1 ? '' : 's'} · {new Date(b.updatedAt).toLocaleDateString()}
                           </span>
                         </button>
-                        <button type="button" onClick={() => removeBoard(b.id)} aria-label={`Delete ${b.title}`} className="rounded p-1 text-slate-400 hover:text-red-300">
-                          <Trash2 size={14} />
+                        <button
+                          type="button"
+                          onClick={() => removeBoard(b.id)}
+                          aria-label={confirmDelete === b.id ? `Confirm delete ${b.title}` : `Delete ${b.title}`}
+                          className={`flex items-center gap-1 rounded p-1 text-[11px] font-bold ${confirmDelete === b.id ? 'bg-red-500/20 text-red-300' : 'text-slate-400 hover:text-red-300'}`}
+                        >
+                          <Trash2 size={14} /> {confirmDelete === b.id ? 'Delete?' : null}
                         </button>
                       </div>
                     ))}
