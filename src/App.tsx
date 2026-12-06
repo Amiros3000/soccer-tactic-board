@@ -13,7 +13,7 @@ import { newId } from './types/tactics';
 import { buildPlayers, defaultFormation, reshapeTeam } from './data/formations';
 import { LESSONS, lessonById } from './data/lessons';
 import { CHALLENGES, challengeById } from './data/challenges';
-import { SCENE_FORMAT, applyStep, buildScene, buildSequence } from './data/scene';
+import { applyStep, buildScene, buildSequence, formatOf, offsideOf } from './data/scene';
 import { analyze, computeControl, label } from './analysis/engine';
 import type { Lane } from './analysis/engine';
 import { buildInsights } from './analysis/insights';
@@ -143,7 +143,9 @@ export default function App() {
   const staged = (lesson || challenge) && stage ? stage : null;
   const idx = Math.min(phaseIndex, board.phases.length - 1);
   const phase: TacticalPhase = board.phases[idx];
-  const format: PitchFormat = staged ? SCENE_FORMAT : board.format;
+  const activeSetup = lesson?.setup ?? challenge?.setup;
+  const format: PitchFormat = staged ? formatOf(activeSetup) : board.format;
+  const offsideRule = staged ? offsideOf(activeSetup) : (board.offside ?? board.format === '11v11');
   const showAway = staged ? true : board.showAwayTeam;
   const target: Scene = staged ?? phase;
   const tweenKey = staged
@@ -154,8 +156,8 @@ export default function App() {
   const tween = useTween(target, tweenKey, playing ? 1300 / speed : 650);
   const scene = tween.scene;
 
-  const analysis = useMemo(() => analyze(format, scene, showAway), [format, scene, showAway]);
-  const settled = useMemo(() => analyze(format, target, showAway), [format, target, showAway]);
+  const analysis = useMemo(() => analyze(format, scene, showAway, offsideRule), [format, scene, showAway, offsideRule]);
+  const settled = useMemo(() => analyze(format, target, showAway, offsideRule), [format, target, showAway, offsideRule]);
   const control = useMemo(() => computeControl(analysis), [analysis]);
   const insights = useMemo(() => buildInsights(settled), [settled]);
 
@@ -349,7 +351,7 @@ export default function App() {
 
   // ---------- Saved boards and sharing ----------
   const newBoard = () => {
-    setBoard(createDefaultBoard());
+    setBoard(createDefaultBoard(board.format));
     setPhaseIndex(0);
     setSavedOpen(false);
     setSelectedId(null);
@@ -487,7 +489,7 @@ export default function App() {
     if (!c || !stage) return;
     setUsedAnswer(true);
     if (c.kind === 'move') {
-      setStage(applyStep(stage, { move: c.solution }, 'sol'));
+      setStage(applyStep(stage, { move: c.solution }, 'sol', format));
       setNonce((n) => n + 1);
     } else {
       const ids = c.kind === 'pass' ? [c.best] : c.answers;
@@ -754,6 +756,8 @@ export default function App() {
                 onFormation={applyFormation}
                 showAway={board.showAwayTeam}
                 onToggleAway={() => setBoard((b) => ({ ...b, showAwayTeam: !b.showAwayTeam }))}
+                offside={offsideRule}
+                onToggleOffside={() => setBoard((b) => ({ ...b, offside: !(b.offside ?? b.format === '11v11') }))}
               />
             )}
             {mode === 'learn' && (
@@ -769,6 +773,7 @@ export default function App() {
                 onChallenge={openChallenge}
                 lenses={stageLenses}
                 onToggleLens={toggle(setStageLenses)}
+                offsideRule={offsideRule}
               />
             )}
             {mode === 'train' && (
@@ -801,8 +806,8 @@ export default function App() {
             <div className="mt-4 space-y-2">
               {(
                 [
-                  ['learn', BookOpen, 'Learn', 'Twelve short lessons, from the basics to pressing. Best place to start.'],
-                  ['train', Target, 'Train', 'Quick challenges: pick the pass, fix the shape, spot the offside.'],
+                  ['learn', BookOpen, 'Learn', `${LESSONS.length} short lessons, from the basics to pressing, with a part for 7v7. Best place to start.`],
+                  ['train', Target, 'Train', 'Quick challenges: pick the pass, fix the shape, escape the swarm.'],
                   ['board', ClipboardList, 'Board', 'A free board with live feedback. Build and animate your own ideas.'],
                 ] as const
               ).map(([m, Icon, title, text], i) => (

@@ -53,6 +53,8 @@ export interface TacticBoard {
   title: string;
   format: PitchFormat;
   showAwayTeam: boolean;
+  /** Offside rule. When missing: on for 11v11, off for 7v7. */
+  offside?: boolean;
   homeFormation?: string;
   awayFormation?: string;
   phases: TacticalPhase[];

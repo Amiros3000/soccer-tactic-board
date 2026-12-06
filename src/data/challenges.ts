@@ -101,6 +101,86 @@ export const CHALLENGES: Challenge[] = [
     explain: 'Before you pass sideways or backward, check between the lines first. A line-breaking pass is worth more than five safe ones.',
   },
   {
+    id: 'escape-swarm',
+    kind: 'pass',
+    title: 'Escape the swarm',
+    lesson: 'swarm',
+    level: 1,
+    prompt: 'You are Blue 4 and five Red players are closing in. Tap the teammate you would pass to.',
+    setup: setupOf('swarm', 0),
+    lenses: [],
+    reveal: ['lanes', 'control'],
+    hint: 'The crowd is in front of you and beside you. Where is it empty?',
+    best: 'h2',
+    why: {
+      h2: 'Blue 2 is behind the ball and free. From there the ball goes across to the empty side in two passes. Going backward is how you get out.',
+      h6: 'Blocked. Red 5 stands in the lane. Blue 6 came close to help, and that put him inside the crowd.',
+      h7: 'Blocked. Red 6 is in the way, and Blue 7 has two Red players next to him.',
+      h1: 'Safe, but your keeper is a long way back. Blue 2 does the same job and is closer to the free side.',
+      h5: 'The right idea: Blue 5 is completely free. But it is a 26 m pass over five players while you are under pressure. Go through Blue 2 and it arrives safely.',
+      h3: 'Blue 3 is free, but the pass has to fly over the crowd. Blue 2 is the simple first step.',
+    },
+    explain: 'Under pressure, the free player is almost always behind you or on the far side. Play back first, then the whole pitch opens.',
+  },
+  {
+    id: 'mark-hanger',
+    kind: 'move',
+    title: 'Deal with the goal-hanger',
+    lesson: 'goal-hanger',
+    level: 2,
+    prompt: 'No offside. Red 7 is waiting behind your defence. Drag Blue 2 and Blue 3 so he is marked and the middle is still covered.',
+    setup: setupOf('goal-hanger', 0),
+    lenses: [],
+    reveal: ['shape', 'lanes'],
+    hint: 'One defender goes to Red 7 and stands between him and the goal. The other stays in front, in the middle.',
+    movable: ['h2', 'h3'],
+    goals: [
+      {
+        label: 'A Blue defender is within 3 m of Red 7, on the goal side',
+        test: (a) => {
+          const s = P(a, 'a7');
+          return ['h2', 'h3'].some((id) => dist(P(a, id), s) <= 3 && P(a, id).y >= s.y);
+        },
+      },
+      {
+        label: 'The other defender covers in front of him, in the middle (5 to 12 m away)',
+        test: (a) => {
+          const s = P(a, 'a7');
+          return ['h2', 'h3'].some((id) => {
+            const p = P(a, id);
+            const d = dist(p, s);
+            return p.y < s.y - 3 && d >= 5 && d <= 12 && Math.abs(p.x - a.spec.width / 2) <= 6;
+          });
+        },
+      },
+    ],
+    solution: { h3: [54, 89.5], h2: [44, 72] },
+    explain: 'One marks and one covers. If both had dropped, Red would have the whole middle of the pitch. The third part of the answer is not on this board: someone must press the ball.',
+  },
+  {
+    id: 'who-presses',
+    kind: 'pick',
+    title: 'Who goes to the ball?',
+    lesson: 'hold-shape',
+    level: 1,
+    prompt: 'Red\'s defender dribbles forward with the ball. Tap the one Blue player who should go and press him.',
+    setup: { ...setupOf('hold-shape', 1), move: { ...setupOf('hold-shape', 1).move, h6: [50, 51] } },
+    lenses: [],
+    reveal: ['lanes', 'shape'],
+    hint: 'The nearest player who is between the ball and your goal.',
+    answers: ['h6'],
+    why: {
+      h6: 'Blue 6 is the nearest player in front of the ball. He presses, and everyone else stays in position behind him.',
+      h7: 'Blue 7 is behind the ball. He can chase and put pressure from behind, which helps, but he cannot stop the dribble. The stop has to come from in front.',
+      h4: 'If Blue 4 leaves the wing, Red 6 is free behind him. One pass and Blue is in trouble.',
+      h5: 'If Blue 5 leaves the wing, Red 5 is free behind him. One pass and Blue is in trouble.',
+      h2: 'A defender who steps out this early leaves Red 7 alone near your goal.',
+      h3: 'A defender who steps out this early leaves Red 7 alone near your goal.',
+    },
+    fallback: 'Tap a Blue player.',
+    explain: 'One player to the ball, the nearest one in front of it. Everybody else holds the shape. That rule alone beats most teams that play without a plan.',
+  },
+  {
     id: 'out-of-shadow',
     kind: 'move',
     title: 'Step out of the shadow',

@@ -152,6 +152,29 @@ export function buildInsights(a: Analysis): Insight[] {
       });
     }
 
+    if (!a.offsideRule && red.outfield.length > 0) {
+      const lastRed = spec.length - red.lineHeight; // Red's deepest outfield player, in Blue's attacking direction
+      const high = blue.outfield.filter((p) => p.id !== carrier.id && p.adv > lastRed - 3 * k);
+      if (high.length) {
+        out.push({
+          id: 'depth-used',
+          tone: 'good',
+          title: `${names(high)} pins their defence`,
+          text: 'There is no offside, so standing on or behind Red\'s last defender is legal. It forces a defender to stay deep, and that opens space in midfield for everyone else.',
+          lens: 'shape',
+          focus: high.map((p) => p.id),
+        });
+      } else if (carrier.adv < lastRed - 12 * k) {
+        out.push({
+          id: 'depth-unused',
+          tone: 'info',
+          title: 'Nobody uses the depth',
+          text: 'There is no offside in this game. One Blue player can stand right next to Red\'s last defender, or behind them. Then Red cannot push up, and the pitch gets longer for you.',
+          lens: 'shape',
+        });
+      }
+    }
+
     // Rest defence: Blue players behind the ball against Red players waiting to counter.
     if (carrier.adv > spec.length * 0.55) {
       const behind = blue.outfield.filter((p) => p.adv < carrier.adv - 8 * k);
@@ -265,7 +288,7 @@ export function buildInsights(a: Analysis): Insight[] {
       });
     }
 
-    if (blue.backLineStagger > 5 * k) {
+    if (a.offsideRule && blue.backLineStagger > 5 * k) {
       const defs = blue.outfield.filter((p) => p.line === 'DEF');
       const deepest = defs.reduce((x, y) => (x.adv < y.adv ? x : y));
       out.push({
@@ -288,6 +311,21 @@ export function buildInsights(a: Analysis): Insight[] {
         lens: 'offside',
         focus: off.map((p) => p.id),
       });
+    }
+
+    if (!a.offsideRule && blue.outfield.length > 0) {
+      const hangers = red.outfield.filter(
+        (p) => p.id !== carrier.id && spec.length - p.adv < blue.lineHeight + 1 && !blue.outfield.some((b) => dist(b, p) < 4 * Math.max(k, 0.7) && b.adv <= spec.length - p.adv + 0.5),
+      );
+      if (hangers.length) {
+        out.push({
+          id: 'goal-hanger',
+          tone: 'warn',
+          title: `Red ${names(hangers)} is behind your defence`,
+          text: 'With no offside this is legal, and one long pass puts them alone in front of your keeper. One Blue defender must stay on the goal side of this player. The other defender covers in front.',
+          focus: hangers.map((p) => p.id),
+        });
+      }
     }
 
     // Unmarked opponents close to Blue's goal.

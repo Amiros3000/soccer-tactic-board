@@ -362,7 +362,7 @@ export default function Pitch(props: PitchProps) {
   }
 
   // --- Lens: offside ---
-  if (has('offside') && showAwayTeam) {
+  if (has('offside') && showAwayTeam && analysis.offsideRule) {
     const teams: TeamId[] = analysis.possession ? [analysis.possession] : ['home', 'away'];
     for (const team of teams) {
       const info = analysis.offside[team];

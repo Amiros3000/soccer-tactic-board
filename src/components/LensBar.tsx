@@ -8,16 +8,19 @@ const ICONS: Record<LensId, typeof Activity> = { lanes: Activity, control: Layer
 interface LensBarProps {
   active: LensId[];
   onToggle: (id: LensId) => void;
+  /** Hide the offside lens when the game is played without offside. */
+  offsideRule?: boolean;
 }
 
 /** Toggle chips for the analysis overlays, with a "how to read this" line for each. */
-export default function LensBar({ active, onToggle }: LensBarProps) {
+export default function LensBar({ active, onToggle, offsideRule = true }: LensBarProps) {
+  const all = LENSES.filter((l) => offsideRule || l.id !== 'offside');
   const [help, setHelp] = useState(false);
-  const shown = LENSES.filter((l) => active.includes(l.id));
+  const shown = all.filter((l) => active.includes(l.id));
   return (
     <div>
       <div className="flex flex-wrap items-center gap-1.5">
-        {LENSES.map((l) => {
+        {all.map((l) => {
           const Icon = ICONS[l.id];
           const on = active.includes(l.id);
           return (
@@ -48,7 +51,7 @@ export default function LensBar({ active, onToggle }: LensBarProps) {
       </div>
       {help && (
         <div className="mt-2 space-y-2 rounded-lg bg-slate-800/70 p-2.5 text-xs leading-relaxed text-slate-300">
-          {(shown.length ? shown : LENSES).map((l) => (
+          {(shown.length ? shown : all).map((l) => (
             <p key={l.id}>
               <span className="font-bold text-white">{l.label}.</span> {l.simple} <span className="text-slate-400">Precise term: {l.precise}</span>
             </p>

@@ -19,6 +19,7 @@ interface LearnPanelProps {
   onChallenge: (id: string) => void;
   lenses: LensId[];
   onToggleLens: (id: LensId) => void;
+  offsideRule: boolean;
 }
 
 const primary = 'flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-40';
@@ -35,7 +36,7 @@ export default function LearnPanel(p: LearnPanelProps) {
         <div>
           <h2 className="text-sm font-bold text-white">Learn to read the game</h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-400">
-            Twelve short lessons. Each one shows a real situation on the pitch, step by step, and ends with a challenge. About three minutes each.
+            {LESSONS.length} short lessons. Each one shows a real situation on the pitch, step by step, and most end with a challenge. About three minutes each. If you play 7v7, do Foundations and then the 7v7 part.
           </p>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-700">
             <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${(done / LESSONS.length) * 100}%` }} />
@@ -61,6 +62,7 @@ export default function LearnPanel(p: LearnPanelProps) {
                     <span>
                       <span className="block text-xs font-semibold text-white">
                         {LESSONS.indexOf(l) + 1}. {l.title}
+                        {l.tag && <span className="ml-1.5 rounded-full bg-slate-700 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">{l.tag}</span>}
                       </span>
                       <span className="mt-0.5 line-clamp-2 block text-[11px] leading-relaxed text-slate-400">{l.simple}</span>
                     </span>
@@ -175,7 +177,7 @@ export default function LearnPanel(p: LearnPanelProps) {
 
         <div className="border-t border-slate-700/70 pt-3">
           <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Lenses</p>
-          <LensBar active={p.lenses} onToggle={p.onToggleLens} />
+          <LensBar active={p.lenses} onToggle={p.onToggleLens} offsideRule={p.offsideRule} />
         </div>
       </div>
 

@@ -3,7 +3,7 @@
 
 import type { Annotation, AnnotationType, PitchFormat, Pt, Scene } from '../types/tactics';
 import { PITCH } from '../lib/pitch';
-import { buildPlayers } from './formations';
+import { buildPlayers, defaultFormation } from './formations';
 
 export type XY = [number, number];
 /** A player id, or a free point on the pitch. */
@@ -25,12 +25,17 @@ export interface StepSpec {
 }
 
 export interface SetupSpec extends StepSpec {
+  /** Defaults to 11v11. */
+  format?: PitchFormat;
+  /** Defaults to on for 11v11 and off for 7v7. */
+  offside?: boolean;
   home?: string;
   away?: string;
   ball: Ref;
 }
 
-export const SCENE_FORMAT: PitchFormat = '11v11';
+export const formatOf = (setup?: SetupSpec): PitchFormat => setup?.format ?? '11v11';
+export const offsideOf = (setup?: SetupSpec): boolean => setup?.offside ?? formatOf(setup) === '11v11';
 const ARROW_COLOR: Record<ArrowSpec['t'], string> = { pass: '#ffffff', run: '#facc15', dribble: '#38bdf8' };
 
 function resolve(scene: Scene, ref: Ref): Pt {
@@ -47,8 +52,9 @@ function ballAt(scene: Scene, ref: Ref): Pt {
   return { x: p.x + 0.6, y: p.y + (ref.startsWith('h') ? -0.8 : 0.8) };
 }
 
-function annotations(scene: Scene, step: StepSpec, key: string): Annotation[] {
-  const spec = PITCH[SCENE_FORMAT];
+function annotations(scene: Scene, step: StepSpec, key: string, format: PitchFormat): Annotation[] {
+  const spec = PITCH[format];
+  const k = Math.max(spec.k, 0.7);
   const out: Annotation[] = [];
   (step.zones ?? []).forEach((z, i) => {
     const [x0, y0, x1, y1] = z.rect;
@@ -74,13 +80,13 @@ function annotations(scene: Scene, step: StepSpec, key: string): Annotation[] {
       id: `${key}-a${i}`,
       type: a.t,
       color: a.color ?? ARROW_COLOR[a.t],
-      points: [typeof a.from === 'string' ? cut(from, 2.8, 1) : from, typeof a.to === 'string' ? cut(to, 3.2, -1) : to],
+      points: [typeof a.from === 'string' ? cut(from, 2.8 * k, 1) : from, typeof a.to === 'string' ? cut(to, 3.2 * k, -1) : to],
     });
   });
   return out;
 }
 
-export function applyStep(scene: Scene, step: StepSpec, key: string): Scene {
+export function applyStep(scene: Scene, step: StepSpec, key: string, format: PitchFormat = '11v11'): Scene {
   const players = scene.players.map((p) => {
     const m = step.move?.[p.id];
     return m ? { ...p, x: m[0], y: m[1] } : p;
@@ -95,20 +101,21 @@ export function applyStep(scene: Scene, step: StepSpec, key: string): Scene {
     const holder = scene.players.find((p) => Math.abs(p.x + 0.6 - scene.ball.x) < 0.01 && Math.abs(Math.abs(p.y - scene.ball.y) - 0.8) < 0.01);
     if (holder && step.move?.[holder.id]) next.ball = ballAt(next, holder.id);
   }
-  next.annotations = annotations(next, step, key);
+  next.annotations = annotations(next, step, key, format);
   return next;
 }
 
 export function buildScene(setup: SetupSpec, key: string): Scene {
+  const format = formatOf(setup);
   const base: Scene = {
     players: [
-      ...buildPlayers(SCENE_FORMAT, setup.home ?? '4-3-3', 'home'),
-      ...buildPlayers(SCENE_FORMAT, setup.away ?? '4-4-2', 'away'),
+      ...buildPlayers(format, setup.home ?? defaultFormation(format, 'home'), 'home'),
+      ...buildPlayers(format, setup.away ?? defaultFormation(format, 'away'), 'away'),
     ],
     ball: { x: 50, y: 50 },
     annotations: [],
   };
-  return applyStep(base, setup, key);
+  return applyStep(base, setup, key, format);
 }
 
 /** Build every step of a sequence. Each step starts from the one before it. */
@@ -117,7 +124,7 @@ export function buildSequence(setup: SetupSpec, steps: StepSpec[], key: string):
   let cur = buildScene({ ...setup, ...steps[0], move: { ...setup.move, ...steps[0]?.move }, ball: steps[0]?.ball ?? setup.ball }, `${key}-0`);
   scenes.push(cur);
   for (let i = 1; i < steps.length; i++) {
-    cur = applyStep(cur, steps[i], `${key}-${i}`);
+    cur = applyStep(cur, steps[i], `${key}-${i}`, formatOf(setup));
     scenes.push(cur);
   }
   return scenes;

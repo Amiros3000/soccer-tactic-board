@@ -7,8 +7,8 @@ It has three modes.
 | Mode | What it is for |
 | --- | --- |
 | **Board** | A free board. Drag players and the ball, draw passes and runs, build a move in phases and play it as an animation. A coach panel reads the position live. |
-| **Learn** | Twelve short lessons, from the map of the pitch to pressing and rest defence. Each one plays a real situation step by step, with the idea first in plain words and then in the precise terms. |
-| **Train** | Eleven challenges with one decision each: pick the pass, fix the shape, spot the offside. You answer first, then the board shows why. |
+| **Learn** | Sixteen short lessons, from the map of the pitch to pressing and rest defence, including four for 7v7 without offside and for opponents who play without a plan. Each one plays a real situation step by step, with the idea first in plain words and then in the precise terms. |
+| **Train** | Fourteen challenges with one decision each: pick the pass, fix the shape, spot the offside. You answer first, then the board shows why. |
 
 ## The lenses
 
@@ -30,7 +30,7 @@ The models are simple on purpose, so you can understand and question them:
 
 - **Passing lanes.** A defender can cut out a ground pass if they are within `0.8 + 0.15 x distance` metres of the line of the pass. Near the passer a defender covers almost nothing, far away a lot. Forward passes over about 34 m count as long balls in the air.
 - **Space.** Nearest player wins. It ignores speed and direction.
-- **Offside.** Second-last defender, the ball or the halfway line, whichever is closest to the goal line.
+- **Offside.** Second-last defender, the ball or the halfway line, whichever is closest to the goal line. The rule can be switched off (it is off by default in 7v7). The coach then stops flagging offside and watches for unmarked goal-hangers instead.
 - **Coach's read.** A set of rules on top of these numbers (`src/analysis/insights.ts`), for example "more than 14 m between defence and midfield".
 
 These are teaching tools, not match-grade tracking models.
@@ -61,4 +61,4 @@ Stack: Vite, React 19, TypeScript, Tailwind v4. It is a PWA, so it works offline
 
 ### Adding a lesson or challenge
 
-Players are named by team and shirt number: `h6` is Blue 6, `a9` is Red 9. Coordinates are `[x, y]` in percent: `x` runs from Blue's left touchline (0) to the right (100), `y` from the goal Blue attacks (0) to Blue's own goal (100). Add an entry to `lessons.ts` or `challenges.ts`, then run `npm test`. The tests fail if players overlap, if a pass you call "blocked" is open in the engine, or if a challenge cannot be solved by its own solution.
+Players are named by team and shirt number: `h6` is Blue 6, `a9` is Red 9. Coordinates are `[x, y]` in percent: `x` runs from Blue's left touchline (0) to the right (100), `y` from the goal Blue attacks (0) to Blue's own goal (100). Add `format: '7v7'` to the setup for a small-sided scene. Add an entry to `lessons.ts` or `challenges.ts`, then run `npm test`. The tests fail if players overlap, if a pass you call "blocked" is open in the engine, or if a challenge cannot be solved by its own solution.

@@ -25,6 +25,8 @@ interface BoardPanelProps {
   onFormation: (team: TeamId, name: string) => void;
   showAway: boolean;
   onToggleAway: () => void;
+  offside: boolean;
+  onToggleOffside: () => void;
 }
 
 const TONE = {
@@ -91,7 +93,7 @@ export default function BoardPanel(p: BoardPanelProps) {
 
       <section>
         <h3 className={h3}>Lenses</h3>
-        <LensBar active={p.lenses} onToggle={p.onToggleLens} />
+        <LensBar active={p.lenses} onToggle={p.onToggleLens} offsideRule={p.offside} />
       </section>
 
       <section>
@@ -139,10 +141,11 @@ export default function BoardPanel(p: BoardPanelProps) {
       <section className="rounded-xl border border-slate-700">
         <button type="button" onClick={() => setSetupOpen((v) => !v)} aria-expanded={setupOpen} className="flex w-full items-center justify-between px-3 py-2 text-xs font-bold text-slate-200">
           <span>
-            Teams and formations{' '}
+            Teams and rules{' '}
             <span className="font-normal text-slate-400">
-              · {p.homeFormation}
+              · {p.format} · {p.homeFormation}
               {p.showAway ? ` v ${p.awayFormation}` : ''}
+              {p.offside ? '' : ' · no offside'}
             </span>
           </span>
           <ChevronDown size={15} className={`transition-transform ${setupOpen ? 'rotate-180' : ''}`} />
@@ -155,6 +158,19 @@ export default function BoardPanel(p: BoardPanelProps) {
                   {f}
                 </button>
               ))}
+            </div>
+            <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-300">
+              <span>
+                Offside rule
+                <span className="block font-normal text-slate-500">{p.offside ? 'The coach checks offside.' : 'The coach watches for goal-hangers instead.'}</span>
+              </span>
+              <span className="flex shrink-0 overflow-hidden rounded-lg border border-slate-700" role="group" aria-label="Offside rule">
+                {[true, false].map((v) => (
+                  <button key={String(v)} type="button" onClick={() => p.offside !== v && p.onToggleOffside()} aria-pressed={p.offside === v} className={`px-3 py-1.5 text-xs font-bold ${p.offside === v ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300'}`}>
+                    {v ? 'On' : 'Off'}
+                  </button>
+                ))}
+              </span>
             </div>
             <label className="block text-xs font-semibold text-slate-300">
               <span className="mb-1 flex items-center gap-1.5">

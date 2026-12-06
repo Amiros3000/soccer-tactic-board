@@ -85,6 +85,8 @@ export interface Control {
 
 export interface Analysis {
   spec: PitchSpec;
+  /** False for small-sided games played without offside. */
+  offsideRule: boolean;
   players: AP[];
   ball: Pt;
   carrier: AP | null;
@@ -255,7 +257,7 @@ function offsideFor(spec: PitchSpec, attackers: AP[], defenders: AP[], ball: Pt,
   return { lineY: team === 'home' ? spec.length - lineAdv : lineAdv, players };
 }
 
-export function analyze(format: PitchFormat, scene: Pick<Scene, 'players' | 'ball'>, showAway = true): Analysis {
+export function analyze(format: PitchFormat, scene: Pick<Scene, 'players' | 'ball'>, showAway = true, offsideRule = true): Analysis {
   const spec = PITCH[format];
   const players: AP[] = scene.players
     .filter((p) => showAway || p.team === 'home')
@@ -285,6 +287,10 @@ export function analyze(format: PitchFormat, scene: Pick<Scene, 'players' | 'bal
     home: offsideFor(spec, byTeam.home, byTeam.away, ball, 'home', carrier?.id),
     away: offsideFor(spec, byTeam.away, byTeam.home, ball, 'away', carrier?.id),
   };
+  if (!offsideRule) {
+    offside.home.players = [];
+    offside.away.players = [];
+  }
 
   let lanes: Lane[] = [];
   let pressure: Analysis['pressure'] = { nearest: null, dist: Infinity, close: 0 };
@@ -317,6 +323,7 @@ export function analyze(format: PitchFormat, scene: Pick<Scene, 'players' | 'bal
 
   return {
     spec,
+    offsideRule,
     players,
     ball,
     carrier,

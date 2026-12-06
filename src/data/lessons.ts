@@ -8,7 +8,7 @@ export interface LessonStep extends StepSpec {
   focus?: string[];
 }
 
-export type LessonGroup = 'Foundations' | 'Attacking' | 'Defending' | 'Transitions';
+export type LessonGroup = 'Foundations' | '7v7 and messy games' | 'Attacking' | 'Defending' | 'Transitions';
 
 export interface Lesson {
   id: string;
@@ -23,12 +23,14 @@ export interface Lesson {
   takeaway: string;
   /** Something to look for in the next real match you watch. */
   watch: string;
+  /** Short label shown in the lesson list, for example the format it is played in. */
+  tag?: string;
   /** A question to answer in your own words. */
   recall: string;
   challenges: string[];
 }
 
-export const LESSON_GROUPS: LessonGroup[] = ['Foundations', 'Attacking', 'Defending', 'Transitions'];
+export const LESSON_GROUPS: LessonGroup[] = ['Foundations', '7v7 and messy games', 'Attacking', 'Defending', 'Transitions'];
 
 export const LESSONS: Lesson[] = [
   // ------------------------------------------------------------------
@@ -143,6 +145,192 @@ export const LESSONS: Lesson[] = [
     watch: 'When the ball goes to one wing, look at the far-side winger of the defending team. A well-coached one comes inside to the centre.',
     recall: 'Why is it okay to leave the far side of the pitch empty when you defend?',
     challenges: ['compact'],
+  },
+  // ------------------------------------------------------------------
+  // 7v7 without offside, and opponents who play without a plan.
+  // Blue is a 2-3-1: 2 and 3 are the defenders, 4 and 5 the wide midfielders,
+  // 6 the central midfielder, 7 the striker.
+  {
+    id: 'no-offside',
+    group: '7v7 and messy games',
+    tag: '7v7 · no offside',
+    title: 'No offside: use the whole length',
+    simple: 'Without offside, your striker can stand as far forward as he likes. If he stays high, their defenders must stay back with him, and the middle of the pitch opens up.',
+    precise: 'Without an offside line the defending team cannot compress the pitch vertically by stepping up. A high striker pins the last defender and creates depth, which opens space between the opponent\'s lines.',
+    setup: {
+      format: '7v7',
+      ball: 'h6',
+      move: {
+        h6: [50, 62], h7: [50, 44], h4: [14, 54], h5: [86, 54], h2: [30, 74], h3: [68, 74],
+        a2: [80, 36], a3: [50, 34], a4: [20, 36], a5: [62, 48], a6: [38, 48], a7: [56, 57],
+      },
+    },
+    steps: [
+      {
+        title: 'The striker comes short',
+        text: 'Blue 7 wants the ball, so he comes toward it. Red\'s defenders follow him up the pitch. Now 12 outfield players stand in a strip about 20 m long. Nobody has room, and every pass is into a crowd. This is the most common mistake in 7v7.',
+        lenses: ['shape'],
+        focus: ['h7'],
+      },
+      {
+        title: 'Stay high instead',
+        text: 'Blue 7 goes and stands next to Red\'s last defender, far from the ball. With no offside that is allowed. Red 3 cannot leave him alone in front of the goal, so he drops. Look at Red\'s shape: it is now much longer, with a big hole in the middle.',
+        lenses: ['shape'],
+        move: { h7: [50, 12], a3: [50, 17], a2: [80, 32], a4: [20, 32] },
+        focus: ['h7', 'a3'],
+      },
+      {
+        title: 'Play into the hole',
+        text: 'Blue 4 comes inside into the space Blue 7 created. The pass from Blue 6 is open and it beats three Red players. Blue 7 did not touch the ball, but he made this pass possible. That is what "stretching the pitch" means.',
+        lenses: ['lanes'],
+        move: { h4: [46, 32] },
+        arrows: [{ t: 'pass', from: 'h6', to: 'h4' }],
+        focus: ['h4'],
+      },
+    ],
+    takeaway: 'In a no-offside game, one player high and one player wide on each side makes the pitch as big as possible. The striker\'s job is often to stay away from the ball.',
+    watch: 'In your next game, count how many seconds your striker spends within 10 m of the ball. If it is most of the game, your team is making the pitch small for itself.',
+    recall: 'Why does it help your midfielders when the striker stands far away from the ball?',
+    challenges: [],
+  },
+  {
+    id: 'goal-hanger',
+    group: '7v7 and messy games',
+    tag: '7v7 · no offside',
+    title: 'Defending the goal-hanger',
+    simple: 'Without offside, an attacker can wait next to your goalkeeper. You cannot catch him offside, so one defender has to stay with him. Your real protection is pressure on the player who has the ball.',
+    precise: 'Without offside the back line cannot hold a high line. One defender marks the deepest attacker goal-side, a second provides cover, and pressure on the ball carrier prevents the long pass.',
+    setup: {
+      format: '7v7',
+      ball: 'a6',
+      move: {
+        a6: [36, 46], a7: [52, 86], a5: [64, 44], a2: [82, 30], a3: [50, 24], a4: [18, 30],
+        h2: [32, 68], h3: [66, 68], h6: [44, 55], h4: [16, 52], h5: [84, 54], h7: [50, 34],
+      },
+    },
+    steps: [
+      {
+        title: 'He is allowed to stand there',
+        text: 'Red 7 waits behind both Blue defenders. In 11-a-side he would be offside and you could ignore him. Here he is in the game. Nobody is pressing Red 6, so one long ball puts Red 7 alone against your keeper.',
+        lenses: ['lanes'],
+        focus: ['a7'],
+      },
+      {
+        title: 'One marks, one covers',
+        text: 'Blue 3 drops and stands on the goal side of Red 7, close enough to touch him. Blue 2 does not drop as well. He moves to the middle, in front, to cut the pass and cover the space. If both defenders drop, the middle of the pitch is empty.',
+        lenses: ['shape'],
+        move: { h3: [54, 89.5], h2: [44, 72] },
+        focus: ['h3', 'h2'],
+      },
+      {
+        title: 'Pressure is your offside trap',
+        text: 'Blue is now long, which is a weakness. So the rest of the team fixes it at the other end: Blue 6 presses the ball, and the wide players come inside. A player under pressure cannot look up and hit a good long pass. That protects Blue 3 better than anything else.',
+        lenses: ['lanes', 'shape'],
+        move: { h6: [38, 49.5], h4: [24, 54], h5: [70, 56], h7: [48, 40] },
+        focus: ['h6'],
+      },
+    ],
+    takeaway: 'No offside means you defend the long pass at its start, not at its end. One defender goal-side of the hanger, one covering in front, and immediate pressure on the ball.',
+    watch: 'When the other team leaves a player near your goal, check two things: is one defender goal-side of him, and is anyone pressing the ball?',
+    recall: 'Why should only one defender drop back with the goal-hanger, and not both?',
+    challenges: ['mark-hanger'],
+  },
+  {
+    id: 'swarm',
+    group: '7v7 and messy games',
+    tag: '7v7 · no plan',
+    title: 'Beating the swarm',
+    simple: 'Teams without a plan all run to the ball. Near the ball they have more players than you. Everywhere else they have nobody. So do not fight in the crowd. Move the ball to where they are not.',
+    precise: 'Ball-oriented, unstructured pressure creates a numerical overload around the ball and leaves the far side and the space behind unprotected. A backward pass to a free outlet followed by a quick switch exploits it.',
+    setup: {
+      format: '7v7',
+      ball: 'h4',
+      move: {
+        h4: [16, 50], h6: [30, 56], h7: [30, 38], h2: [30, 72], h3: [66, 72], h5: [86, 52],
+        a4: [12, 44], a6: [22, 46], a5: [26, 53], a7: [14, 57], a2: [36, 44], a3: [44, 30],
+      },
+    },
+    steps: [
+      {
+        title: 'Five around the ball',
+        text: 'Blue 4 has the ball and five Red players are within a few metres. It feels like Red is everywhere. Blue 6 and Blue 7 came close to help, and both are blocked. Dribbling here means beating three players in a row. Do not try.',
+        lenses: ['lanes'],
+      },
+      {
+        title: 'Look where they are not',
+        text: 'Turn on the space view. Half of the pitch is completely Blue. Blue 5 stayed wide on the far side and Blue 2 stayed behind the ball. They look like they are doing nothing. They are the two most important players in this picture.',
+        lenses: ['control'],
+        arrows: [
+          { t: 'pass', from: 'h4', to: 'h2' },
+          { t: 'pass', from: 'h2', to: 'h3' },
+          { t: 'pass', from: 'h3', to: 'h5' },
+        ],
+        focus: ['h2', 'h5'],
+      },
+      {
+        title: 'Back, across, forward',
+        text: 'Three simple passes and the ball is on the other side. The swarm is still running. A pass travels much faster than a player can run, so they arrive late and tired. Blue 5 and Blue 7 attack one defender, two against one.',
+        lenses: ['control'],
+        ball: 'h5',
+        move: {
+          h5: [86, 40], h7: [58, 26], h3: [64, 60], h6: [46, 57],
+          a4: [22, 46], a6: [34, 46], a5: [40, 52], a7: [28, 60], a2: [50, 44], a3: [56, 22],
+        },
+        arrows: [{ t: 'dribble', from: 'h5', to: [84, 26] }],
+        focus: ['h5', 'h7'],
+      },
+    ],
+    takeaway: 'Against a swarm, the pass backward is the attacking pass. It needs two players with discipline: one behind the ball and one wide on the far side, who stay there even when they want to help.',
+    watch: 'When your team is stuck on one side, look at the far side. Is a teammate standing there, free and waiting? If nobody is, that is the first thing to fix.',
+    recall: 'Why is a backward pass a good idea when many opponents are around the ball?',
+    challenges: ['escape-swarm'],
+  },
+  {
+    id: 'hold-shape',
+    group: '7v7 and messy games',
+    tag: '7v7 · no plan',
+    title: 'Keep your shape when they have none',
+    simple: 'When the other team runs everywhere, do not follow them everywhere. One player goes to the ball. The others stay in their places. When you win the ball, their team is out of position, so attack immediately.',
+    precise: 'Against an unstructured opponent, defend zonally: the nearest player presses and the rest hold a compact shape, instead of man-marking roaming players. An unstructured team has no rest defence, so the moment of regaining the ball is the best moment to attack.',
+    setup: {
+      format: '7v7',
+      ball: 'a3',
+      move: {
+        a3: [48, 40], a5: [70, 50], a6: [28, 58], a7: [56, 66], a2: [84, 36], a4: [14, 40],
+        h7: [50, 33], h6: [50, 45.5], h4: [43, 37], h5: [57, 37], h2: [52, 50], h3: [62, 70],
+      },
+    },
+    steps: [
+      {
+        title: 'Everybody chases',
+        text: 'Red\'s defender dribbles forward. That is unusual, so Blue gets nervous and five Blue players move toward him. Five players are doing one job. Look at the wings: Red 6 and Red 5 are completely free, and one pass takes five Blue players out of the game.',
+        lenses: ['lanes'],
+        focus: ['a6', 'a5'],
+      },
+      {
+        title: 'One presses, the rest hold',
+        text: 'Same situation, but Blue stays in its 2-3-1. Only Blue 6, the nearest player in front of the ball, goes to press. The wide players stay on their own sides and the defenders stay behind. Now every Red player has a Blue player nearby, and Blue did less running.',
+        lenses: ['lanes'],
+        move: { h7: [52, 33], h6: [47, 45], h4: [24, 52], h5: [65, 48], h2: [36, 66], h3: [60, 70] },
+        focus: ['h6'],
+      },
+      {
+        title: 'Win it and go',
+        text: 'Blue 6 wins the ball. Now look at Red: their defender is in midfield and the middle of their half is empty. A team without a plan never thinks about what happens if it loses the ball. Blue 7 runs into the empty space at once. The first three seconds after winning the ball are your best chance.',
+        lenses: ['control'],
+        ball: 'h6',
+        move: { a3: [51, 41], h7: [54, 22], h5: [78, 40] },
+        arrows: [
+          { t: 'run', from: 'h7', to: [52, 10] },
+          { t: 'pass', from: 'h6', to: [52, 12] },
+        ],
+        focus: ['h7'],
+      },
+    ],
+    takeaway: 'Chaos only works if you join it. Stay in your shape, send one player to the ball, and attack the space they leave the moment you win it.',
+    watch: 'When the opponent does something strange, like a defender dribbling forward, count how many of your players move toward the ball. The right number is one, sometimes two.',
+    recall: 'What should the players who are not closest to the ball do when a messy team attacks?',
+    challenges: ['who-presses'],
   },
   // ------------------------------------------------------------------
   {
@@ -453,6 +641,7 @@ export const LESSONS: Lesson[] = [
   {
     id: 'offside-line',
     group: 'Defending',
+    tag: '11-a-side rule',
     title: 'The offside line',
     simple: 'An attacker cannot receive the ball if he is behind all your defenders when the pass is played. So your deepest defender decides how much space the attackers get.',
     precise: 'The offside line is set by the second-last defender (usually the deepest outfield player), the ball, or the halfway line, whichever is closest to the goal line. A back line that holds a level line and steps up together compresses the space the attackers can use.',
