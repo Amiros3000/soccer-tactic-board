@@ -106,12 +106,22 @@ export default function PitchCanvas({
   >(null);
   const [draft, setDraft] = useState<{ type: AnnotationType; points: { x: number; y: number }[] } | null>(null);
 
+  // The SVG uses preserveAspectRatio="meet" (default), so when the container
+  // aspect differs from the viewBox aspect the pitch is letterboxed: the
+  // rendered pitch is scaled by min(rect.w/W, rect.h/H) and centered.
+  // Mapping client coords straight from rect.width/height therefore drifts
+  // horizontally (up to ~6 normalized units at the wings on a wide iPad
+  // landscape container) — enough that tapping a winger/defender misses the
+  // 5-unit grab radius entirely. Account for the letterbox offset/scale.
   const toNorm = (e: ReactPointerEvent): { x: number; y: number } => {
     const rect = svgRef.current?.getBoundingClientRect();
     if (!rect) return { x: 50, y: 50 };
+    const scale = Math.min(rect.width / W, rect.height / H);
+    const offsetX = rect.left + (rect.width - W * scale) / 2;
+    const offsetY = rect.top + (rect.height - H * scale) / 2;
     return {
-      x: clamp(((e.clientX - rect.left) / rect.width) * 100, 0, 100),
-      y: clamp(((e.clientY - rect.top) / rect.height) * 100, 0, 100),
+      x: clamp(((e.clientX - offsetX) / (W * scale)) * 100, 0, 100),
+      y: clamp(((e.clientY - offsetY) / (H * scale)) * 100, 0, 100),
     };
   };
 
