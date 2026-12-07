@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
@@ -25,14 +25,14 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/master'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   # Publishes the site. Needs: repository Settings > Pages > Source = "GitHub Actions".
   deploy:
-    if: github.ref == 'refs/heads/main' && vars.DEPLOY_PAGES == 'true'
+    if: github.ref == 'refs/heads/master' && vars.DEPLOY_PAGES == 'true'
     needs: test
     runs-on: ubuntu-latest
     permissions:

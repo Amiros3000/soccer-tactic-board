@@ -72,6 +72,6 @@ Players are named by team and shirt number: `h6` is Blue 6, `a9` is Red 9. Coord
 
 ## CI and hosting
 
-`.github/workflows/ci.yml` runs the tests and the build on every pull request and on `main`.
+`.github/workflows/ci.yml` runs the tests and the build on every pull request and on `master`.
 To publish with GitHub Pages: Settings > Pages > Source = "GitHub Actions", then add a repository variable `DEPLOY_PAGES` = `true`.
 Share links and "install as app" only work on real hosting like this.
