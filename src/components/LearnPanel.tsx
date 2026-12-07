@@ -41,7 +41,7 @@ export default function LearnPanel(p: LearnPanelProps) {
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-700">
             <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${(done / LESSONS.length) * 100}%` }} />
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">
+          <p className="mt-1 text-[12px] text-slate-500">
             {done} of {LESSONS.length} done
           </p>
         </div>
@@ -52,7 +52,7 @@ export default function LearnPanel(p: LearnPanelProps) {
         )}
         {LESSON_GROUPS.map((g) => (
           <section key={g}>
-            <h3 className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">{g}</h3>
+            <h3 className="mb-1.5 text-[12px] font-bold uppercase tracking-wider text-slate-400">{g}</h3>
             <div className="space-y-1">
               {LESSONS.filter((l) => l.group === g).map((l) => {
                 const isDone = p.progress.lessons[l.id]?.done;
@@ -62,9 +62,9 @@ export default function LearnPanel(p: LearnPanelProps) {
                     <span>
                       <span className="block text-xs font-semibold text-white">
                         {LESSONS.indexOf(l) + 1}. {l.title}
-                        {l.tag && <span className="ml-1.5 rounded-full bg-slate-700 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">{l.tag}</span>}
+                        {l.tag && <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-slate-700 px-1.5 align-middle text-[11px] font-semibold text-slate-300">{l.tag}</span>}
                       </span>
-                      <span className="mt-0.5 line-clamp-2 block text-[11px] leading-relaxed text-slate-400">{l.simple}</span>
+                      <span className="mt-0.5 line-clamp-2 block text-[12px] leading-relaxed text-slate-400">{l.simple}</span>
                     </span>
                   </button>
                 );
@@ -87,7 +87,7 @@ export default function LearnPanel(p: LearnPanelProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="border-b border-slate-700/70 p-3">
-        <button type="button" onClick={p.onClose} className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-white">
+        <button type="button" onClick={p.onClose} className="mb-1.5 flex items-center gap-1 text-[12px] font-semibold text-slate-400 hover:text-white">
           <ArrowLeft size={13} /> All lessons
         </button>
         <h2 className="text-sm font-bold text-white">
@@ -109,9 +109,9 @@ export default function LearnPanel(p: LearnPanelProps) {
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {!wrap && p.step === 0 && (
           <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">The idea</p>
+            <p className="text-[12px] font-bold uppercase tracking-wider text-sky-300">The idea</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-100">{l.simple}</p>
-            <button type="button" onClick={() => setPrecise((v) => !v)} aria-expanded={precise} className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:text-sky-200">
+            <button type="button" onClick={() => setPrecise((v) => !v)} aria-expanded={precise} className="mt-2 flex items-center gap-1 text-[12px] font-semibold text-sky-300 hover:text-sky-200">
               Precise version <ChevronDown size={12} className={`transition-transform ${precise ? 'rotate-180' : ''}`} />
             </button>
             {precise && <p className="mt-1 text-xs leading-relaxed text-slate-300">{l.precise}</p>}
@@ -120,25 +120,25 @@ export default function LearnPanel(p: LearnPanelProps) {
 
         {!wrap && (
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+            <p className="text-[12px] font-bold uppercase tracking-wider text-emerald-300">
               Step {p.step + 1} of {total}
             </p>
             <h3 className="mt-0.5 text-sm font-bold text-white">{s.title}</h3>
             <p className="mt-1.5 text-[13px] leading-relaxed text-slate-200">{s.text}</p>
-            <p className="mt-3 text-[11px] leading-relaxed text-slate-500">You can drag the players to test the idea. The lenses update live.</p>
+            <p className="mt-3 text-[12px] leading-relaxed text-slate-500">You can drag the players to test the idea. The lenses update live.</p>
           </div>
         )}
 
         {wrap && (
           <>
             <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Take away</p>
+              <p className="text-[12px] font-bold uppercase tracking-wider text-emerald-300">Take away</p>
               <p className="mt-1 text-[13px] leading-relaxed text-slate-100">{l.takeaway}</p>
-              <p className="mt-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">Precise version</p>
+              <p className="mt-2 text-[12px] font-bold uppercase tracking-wider text-slate-400">Precise version</p>
               <p className="mt-1 text-xs leading-relaxed text-slate-300">{l.precise}</p>
             </div>
             <div className="rounded-xl border border-slate-700 p-3">
-              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              <p className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-wider text-amber-300">
                 <PencilLine size={13} /> In your own words
               </p>
               <p className="mt-1 text-xs leading-relaxed text-slate-200">{l.recall}</p>
@@ -152,7 +152,7 @@ export default function LearnPanel(p: LearnPanelProps) {
               />
             </div>
             <div className="rounded-xl border border-slate-700 p-3">
-              <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-violet-300">
+              <p className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-wider text-violet-300">
                 <Eye size={13} /> In your next match
               </p>
               <p className="mt-1 text-xs leading-relaxed text-slate-200">{l.watch}</p>
@@ -176,7 +176,7 @@ export default function LearnPanel(p: LearnPanelProps) {
         )}
 
         <div className="border-t border-slate-700/70 pt-3">
-          <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">Lenses</p>
+          <p className="mb-1.5 text-[12px] font-bold uppercase tracking-wider text-slate-500">Lenses</p>
           <LensBar active={p.lenses} onToggle={p.onToggleLens} offsideRule={p.offsideRule} />
         </div>
       </div>

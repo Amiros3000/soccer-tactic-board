@@ -667,7 +667,7 @@ export default function App() {
   const headBtn = 'flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:text-white';
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-[#0b1220] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)] text-white">
+    <div className="flex h-dvh flex-col overflow-hidden bg-slate-950 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)] text-white">
       {/* ---------- Header ---------- */}
       <header className="flex shrink-0 items-center gap-2 border-b border-slate-700/70 bg-slate-900 px-2 py-1.5">
         <nav className="flex shrink-0 overflow-hidden rounded-xl border border-slate-700" aria-label="Mode">
@@ -680,7 +680,7 @@ export default function App() {
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold ${mode === id ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-300 hover:text-white'}`}
             >
               <Icon size={15} className="max-sm:hidden" /> {text}
-              {badge && <span className={`rounded-full px-1.5 text-[10px] ${mode === id ? 'bg-emerald-700/70' : 'bg-slate-700'} max-sm:hidden`}>{badge}</span>}
+              {badge && <span className={`rounded-full px-1.5 text-[11px] ${mode === id ? 'bg-emerald-700/70' : 'bg-slate-700'} max-sm:hidden`}>{badge}</span>}
             </button>
           ))}
         </nav>
@@ -710,7 +710,7 @@ export default function App() {
                       <div key={b.id} className={`flex items-center gap-2 rounded-lg px-2 py-1.5 ${b.id === board.id ? 'bg-slate-800' : 'hover:bg-slate-800/60'}`}>
                         <button type="button" onClick={() => loadBoard(b)} className="min-w-0 flex-1 text-left">
                           <span className="block truncate text-xs font-semibold">{b.title || 'Untitled'}</span>
-                          <span className="block text-[10px] text-slate-400">
+                          <span className="block text-[11px] text-slate-400">
                             {b.format} · {b.phases.length} phase{b.phases.length === 1 ? '' : 's'} · {new Date(b.updatedAt).toLocaleDateString()}
                           </span>
                         </button>
@@ -718,7 +718,7 @@ export default function App() {
                           type="button"
                           onClick={() => removeBoard(b.id)}
                           aria-label={confirmDelete === b.id ? `Confirm delete ${b.title}` : `Delete ${b.title}`}
-                          className={`flex items-center gap-1 rounded p-1 text-[11px] font-bold ${confirmDelete === b.id ? 'bg-red-500/20 text-red-300' : 'text-slate-400 hover:text-red-300'}`}
+                          className={`flex items-center gap-1 rounded p-1 text-[12px] font-bold ${confirmDelete === b.id ? 'bg-red-500/20 text-red-300' : 'text-slate-400 hover:text-red-300'}`}
                         >
                           <Trash2 size={14} /> {confirmDelete === b.id ? 'Delete?' : null}
                         </button>
@@ -770,9 +770,9 @@ export default function App() {
           />
         )}
 
-        <main className="flex min-h-0 min-w-0 flex-[1.5] flex-col md:flex-1">
-          <div className="min-h-0 flex-1 p-1.5 sm:p-2">
-            <div className="h-full w-full overflow-hidden rounded-xl ring-1 ring-slate-700/60">
+        <main className="flex min-h-0 min-w-0 flex-col max-md:flex-none md:flex-1">
+          <div className="min-h-0 p-1.5 max-md:aspect-[3/2] max-md:max-h-[50dvh] max-md:w-full sm:p-2 md:flex-1">
+            <div className="h-full w-full overflow-hidden rounded-2xl bg-[#14532d] shadow-lg shadow-black/30 ring-1 ring-white/10">
               <Pitch
                 format={format}
                 scene={scene}
@@ -825,7 +825,7 @@ export default function App() {
         </main>
 
         {panelOpen && (
-          <aside className="min-h-0 flex-1 overflow-y-auto border-slate-700/70 bg-slate-900 max-md:border-t md:w-80 md:flex-none md:border-l lg:w-[22rem]">
+          <aside className="min-h-0 flex-1 overflow-y-auto border-slate-700/70 bg-slate-900 max-md:border-t md:w-80 md:flex-none md:border-l lg:w-96">
             {mode === 'board' && (
               <BoardPanel
                 analysis={settled}
@@ -916,7 +916,7 @@ export default function App() {
                   className={`rounded-xl border p-2.5 text-left ${game === f ? 'border-emerald-400 bg-emerald-500/15' : 'border-slate-700 hover:border-slate-500'}`}
                 >
                   <span className="block text-sm font-bold">{f}</span>
-                  <span className="block text-[11px] text-slate-400">
+                  <span className="block text-[12px] text-slate-400">
                     {a} · {b}
                   </span>
                 </button>

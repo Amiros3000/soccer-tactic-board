@@ -47,7 +47,7 @@ const TONE = {
 } as const;
 
 const input = 'rounded-lg border border-slate-700 bg-slate-800 px-2 py-1.5 text-xs font-semibold text-white outline-none focus:border-emerald-400';
-const h3 = 'mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400';
+const h3 = 'mb-2 text-[12px] font-bold uppercase tracking-wider text-slate-400';
 
 export default function BoardPanel(p: BoardPanelProps) {
   const [setupOpen, setSetupOpen] = useState(false);
@@ -63,7 +63,7 @@ export default function BoardPanel(p: BoardPanelProps) {
   const note = (name: string) => formationsFor(p.format)[name]?.note;
 
   return (
-    <div className="space-y-4 p-3">
+    <div className="flex flex-col gap-5 p-3.5">
       {p.selected && (
         <section className="rounded-xl border border-slate-600 bg-slate-800/70 p-3">
           <div className="mb-2 flex items-center justify-between">
@@ -102,17 +102,17 @@ export default function BoardPanel(p: BoardPanelProps) {
         </section>
       )}
 
-      <section className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3">
+      <section className={p.quiz ? 'rounded-xl border border-emerald-400/40 bg-slate-800/70 p-3' : 'order-2'}>
         {!p.quiz && (
           <>
             <button
               type="button"
               onClick={p.onStartQuiz}
-              className={`flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold ${p.canQuiz ? 'bg-sky-500 text-white hover:bg-sky-400' : 'bg-slate-700 text-slate-400'}`}
+              className={`flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold ${p.canQuiz ? 'border-emerald-400/60 text-emerald-200 hover:bg-emerald-500/15' : 'border-slate-700 text-slate-500'}`}
             >
               <HelpCircle size={14} /> Quiz me on this position
             </button>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
+            <p className="mt-1.5 text-[12px] leading-relaxed text-slate-400">
               {p.canQuiz ? 'The pass lanes hide. You pick the pass, then the board shows what it would play.' : 'Works when a Blue player has the ball and at least two teammates to pass to.'}
             </p>
           </>
@@ -120,8 +120,8 @@ export default function BoardPanel(p: BoardPanelProps) {
         {p.quiz && !p.quiz.done && (
           <>
             <p className="text-xs font-bold text-white">{a.carrier ? label(a.carrier) : 'Blue'} has the ball. Where should the pass go?</p>
-            <p className="mt-1 text-[11px] leading-relaxed text-slate-300">Tap a Blue teammate on the pitch. The coach's read is hidden until you answer.</p>
-            <button type="button" onClick={p.onEndQuiz} className="mt-2 text-[11px] font-semibold text-slate-400 underline hover:text-white">
+            <p className="mt-1 text-[12px] leading-relaxed text-slate-300">Tap a Blue teammate on the pitch. The coach's read is hidden until you answer.</p>
+            <button type="button" onClick={p.onEndQuiz} className="mt-2 text-[12px] font-semibold text-slate-400 underline hover:text-white">
               Cancel
             </button>
           </>
@@ -136,7 +136,7 @@ export default function BoardPanel(p: BoardPanelProps) {
               )}
               <span>{p.quiz.text}</span>
             </p>
-            <p className="mt-2 text-[11px] leading-relaxed text-slate-400">
+            <p className="mt-2 text-[12px] leading-relaxed text-slate-400">
               This is a simple model. It knows distance, lanes and space. It does not know speed, weak feet or who is tired. If you disagree, ask yourself why.
             </p>
             <button type="button" onClick={p.onEndQuiz} className="mt-2 rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-slate-400">
@@ -146,13 +146,13 @@ export default function BoardPanel(p: BoardPanelProps) {
         )}
       </section>
 
-      <section>
-        <h3 className={h3}>Lenses</h3>
+      <section className="order-3">
+        <h3 className={h3}>What to show on the pitch</h3>
         <LensBar active={p.lenses} onToggle={p.onToggleLens} offsideRule={p.offside} />
       </section>
 
       {!(p.quiz && !p.quiz.done) && (
-      <section>
+      <section className="order-1">
         <h3 className={h3}>Coach's read of Blue</h3>
         <div className="space-y-2">
           {p.insights.length === 0 && <p className="text-xs text-slate-400">Nothing unusual. Move a player or the ball and this updates live.</p>}
@@ -179,11 +179,11 @@ export default function BoardPanel(p: BoardPanelProps) {
             );
           })}
         </div>
-        <p className="mt-2 text-[11px] text-slate-500">Tap a remark to see it on the pitch.</p>
+        <p className="mt-2 text-[12px] text-slate-500">Tap a remark to see it on the pitch.</p>
       </section>
       )}
 
-      <section>
+      <section className="order-4">
         <h3 className={h3}>Numbers</h3>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
           {stats.map(([k, v]) => (
@@ -195,7 +195,7 @@ export default function BoardPanel(p: BoardPanelProps) {
         </dl>
       </section>
 
-      <section className="rounded-xl border border-slate-700">
+      <section className="order-5 rounded-xl border border-slate-700">
         <button type="button" onClick={() => setSetupOpen((v) => !v)} aria-expanded={setupOpen} className="flex w-full items-center justify-between px-3 py-2 text-xs font-bold text-slate-200">
           <span>
             Teams and rules{' '}
@@ -260,7 +260,7 @@ export default function BoardPanel(p: BoardPanelProps) {
                 </>
               )}
             </div>
-            <p className="text-[11px] leading-relaxed text-slate-500">Choosing a formation resets that team's positions in this phase.</p>
+            <p className="text-[12px] leading-relaxed text-slate-500">Choosing a formation resets that team's positions in this phase.</p>
           </div>
         )}
       </section>

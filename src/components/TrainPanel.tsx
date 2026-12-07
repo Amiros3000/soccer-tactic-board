@@ -50,7 +50,7 @@ export default function TrainPanel(p: TrainPanelProps) {
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-700">
             <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${(done / CHALLENGES.length) * 100}%` }} />
           </div>
-          <p className="mt-1 text-[11px] text-slate-500">
+          <p className="mt-1 text-[12px] text-slate-500">
             {done} of {CHALLENGES.length} solved
           </p>
         </div>
@@ -63,7 +63,7 @@ export default function TrainPanel(p: TrainPanelProps) {
           <Timer size={16} className={`mt-0.5 shrink-0 ${p.timed ? 'text-amber-300' : 'text-slate-400'}`} />
           <span>
             <span className="block text-xs font-bold text-white">Match speed: {p.timed ? 'on' : 'off'}</span>
-            <span className="block text-[11px] leading-relaxed text-slate-400">
+            <span className="block text-[12px] leading-relaxed text-slate-400">
               {p.timeLimit} seconds for pass and spot challenges. In a match you have even less. Turn it on once the untimed version feels easy.
             </span>
           </span>
@@ -81,7 +81,7 @@ export default function TrainPanel(p: TrainPanelProps) {
                 {pr?.done ? <CheckCircle2 size={16} className="shrink-0 text-emerald-400" /> : <Circle size={16} className="shrink-0 text-slate-600" />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-semibold text-white">{c.title}</span>
-                  <span className="block text-[11px] text-slate-400">
+                  <span className="block text-[12px] text-slate-400">
                     {KIND[c.kind]} · {'●'.repeat(c.level)}
                     <span className="text-slate-600">{'●'.repeat(3 - c.level)}</span>
                   </span>
@@ -106,10 +106,10 @@ export default function TrainPanel(p: TrainPanelProps) {
   return (
     <div className="flex h-full flex-col">
       <div className="border-b border-slate-700/70 p-3">
-        <button type="button" onClick={p.onClose} className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-white">
+        <button type="button" onClick={p.onClose} className="mb-1.5 flex items-center gap-1 text-[12px] font-semibold text-slate-400 hover:text-white">
           <ArrowLeft size={13} /> All challenges
         </button>
-        <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+        <p className="text-[12px] font-bold uppercase tracking-wider text-emerald-300">
           {idx + 1} of {CHALLENGES.length} · {KIND[c.kind]}
         </p>
         <h2 className="mt-0.5 text-sm font-bold text-white">{c.title}</h2>
@@ -133,7 +133,7 @@ export default function TrainPanel(p: TrainPanelProps) {
             ))}
           </ul>
         )}
-        {c.kind === 'move' && !p.solved && <p className="text-[11px] text-slate-500">The players with a yellow ring can be dragged.</p>}
+        {c.kind === 'move' && !p.solved && <p className="text-[12px] text-slate-500">The players with a yellow ring can be dragged.</p>}
 
         {fb && (
           <div className={`rounded-xl border p-3 ${fbStyle}`} role="status">
@@ -146,7 +146,7 @@ export default function TrainPanel(p: TrainPanelProps) {
 
         {p.solved && (
           <div className="rounded-xl border border-slate-700 p-3">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">Why</p>
+            <p className="text-[12px] font-bold uppercase tracking-wider text-sky-300">Why</p>
             <p className="mt-1 text-xs leading-relaxed text-slate-200">{c.explain}</p>
           </div>
         )}

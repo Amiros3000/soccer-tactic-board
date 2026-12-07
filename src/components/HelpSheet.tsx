@@ -36,7 +36,7 @@ export default function HelpSheet({ onClose }: { onClose: () => void }) {
             </div>
           ))}
         </dl>
-        <p className="mt-4 text-[11px] leading-relaxed text-slate-500">
+        <p className="mt-4 text-[12px] leading-relaxed text-slate-500">
           Blue is your team and always attacks the same goal. Everything is saved on this device only.
         </p>
       </div>

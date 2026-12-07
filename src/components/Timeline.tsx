@@ -48,7 +48,7 @@ export default function Timeline(p: TimelineProps) {
         </button>
         <div className="flex shrink-0 overflow-hidden rounded-full border border-slate-700 max-sm:hidden" role="group" aria-label="Playback speed">
           {SPEEDS.map((s) => (
-            <button key={s} type="button" onClick={() => p.onSpeed(s)} aria-pressed={p.speed === s} className={`px-2 py-1 text-[11px] font-semibold ${p.speed === s ? 'bg-slate-600 text-white' : 'text-slate-400 hover:text-white'}`}>
+            <button key={s} type="button" onClick={() => p.onSpeed(s)} aria-pressed={p.speed === s} className={`px-2 py-1 text-[12px] font-semibold ${p.speed === s ? 'bg-slate-600 text-white' : 'text-slate-400 hover:text-white'}`}>
               {s}x
             </button>
           ))}

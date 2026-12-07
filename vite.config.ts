@@ -19,8 +19,8 @@ export default defineConfig({
         description: 'A tactic board that teaches you to read the game: live analysis, lessons and challenges.',
         start_url: './',
         scope: './',
-        theme_color: '#0f172a',
-        background_color: '#0f172a',
+        theme_color: '#121c18',
+        background_color: '#121c18',
         display: 'standalone',
         orientation: 'any',
         icons: [
