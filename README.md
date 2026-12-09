@@ -55,6 +55,7 @@ Stack: Vite, React 19, TypeScript, Tailwind v4. It is a PWA, so it works offline
 | `src/analysis/insights.ts` | The rules behind the coach's remarks. |
 | `src/data/lessons.ts` | Lesson text and scenes. |
 | `src/data/challenges.ts` | Challenges, their goals and solutions. |
+| `src/data/access.ts` | What is free, the level check, and the lesson recommendations. |
 | `src/data/scene.ts` | The small language used to write a match situation by hand. |
 | `src/components/Pitch.tsx` | Pitch drawing, lenses and all pointer interaction. |
 | `src/test/content.test.ts` | Tests that every claim a lesson makes is true in the engine and every challenge is solvable. |
@@ -63,9 +64,18 @@ Stack: Vite, React 19, TypeScript, Tailwind v4. It is a PWA, so it works offline
 
 Players are named by team and shirt number: `h6` is Blue 6, `a9` is Red 9. Coordinates are `[x, y]` in percent: `x` runs from Blue's left touchline (0) to the right (100), `y` from the goal Blue attacks (0) to Blue's own goal (100). Add `format: '7v7'` to the setup for a small-sided scene. Add an entry to `lessons.ts` or `challenges.ts`, then run `npm test`. The tests fail if players overlap, if a pass you call "blocked" is open in the engine, or if a challenge cannot be solved by its own solution.
 
+## First visit, level check and the Coach Pack
+
+- **Welcome.** The first screen asks 7v7 or 11v11, then offers three ways in: find your level, go to the board, or browse the lessons.
+- **Level check.** Four quick situations, one per topic, with one look each. The result screen shows what you saw and what you missed, and recommends lessons: the missed topics first. You can take it again from Learn or from Help.
+- **Board tour.** Four short steps in the side panel. The first two move on by themselves when you drag a player and switch a lens. Help can show it again.
+- **Free and paid.** The board, every lens and the coach's read are free. So are the lessons marked `free: true` in `src/data/lessons.ts` (Foundations and "Beating the swarm") and their challenges, plus the challenges used in the level check. Everything else is the Coach Pack and shows a lock.
+- **The pack is not on sale.** Tapping locked content opens a sheet that asks "would you want it?". Set `price` and `interestUrl` in `src/data/access.ts` to show a price and to open a form that counts the answers. Without a form link nothing is counted, because the app has no server.
+- **Tester key.** Open the app with `?unlock=1` to open the pack on that device, `?unlock=0` to lock it again. This is not a paywall: all content ships to the browser. Real purchases need a store or a server.
+
 ## Extras
 
-- **Which game do you play?** The first screen asks 7v7 or 11v11. New boards start in that format.
+- **Which game do you play?** New boards start in the format chosen on the first screen.
 - **Quiz me** (Board): hides the pass lanes, you pick the pass, the engine answers. It is a simple model, not a coach.
 - **Match speed** (Train): an optional 10 second clock for pass and spot challenges.
 - **Help**: the "?" button lists every gesture.

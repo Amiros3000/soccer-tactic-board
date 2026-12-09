@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, ChevronDown, ClipboardList, FolderOpen, HelpCircle, PanelRightClose, PanelRightOpen, Plus, Share2, Target, Trash2 } from 'lucide-react';
+import { BookOpen, ChevronDown, ClipboardList, FolderOpen, Gauge, HelpCircle, PanelRightClose, PanelRightOpen, Plus, Share2, Target, Trash2 } from 'lucide-react';
 import Pitch from './components/Pitch';
 import type { Mark } from './components/Pitch';
 import ToolDock from './components/ToolDock';
@@ -10,11 +10,16 @@ import TrainPanel from './components/TrainPanel';
 import type { Feedback } from './components/TrainPanel';
 import type { Quiz } from './components/BoardPanel';
 import HelpSheet from './components/HelpSheet';
+import LevelResult from './components/LevelResult';
+import PackSheet from './components/PackSheet';
+import TourCard from './components/TourCard';
+import { TOUR } from './data/tour';
 import type { Annotation, LensId, PitchFormat, PlayerToken, Scene, TacticBoard, TacticalPhase, TeamId, ToolId } from './types/tactics';
 import { newId } from './types/tactics';
 import { buildPlayers, defaultFormation, reshapeTeam } from './data/formations';
 import { LESSONS, lessonById } from './data/lessons';
 import { CHALLENGES, challengeById } from './data/challenges';
+import { PACK, canOpenChallenge, canOpenLesson, levelTestFor, summarizeLevel } from './data/access';
 import { applyStep, buildScene, buildSequence, formatOf, offsideOf } from './data/scene';
 import { analyze, computeControl, label } from './analysis/engine';
 import type { Lane } from './analysis/engine';
@@ -35,6 +40,13 @@ import {
 } from './utils/storage';
 
 type Mode = 'board' | 'learn' | 'train';
+
+/** The level check in progress: which challenges, where we are, and who was right at the first try. */
+interface LevelTest {
+  ids: string[];
+  i: number;
+  results: Record<string, boolean>;
+}
 
 /** Seconds to answer a pass or pick challenge in timed mode. */
 const TIME_LIMIT = 10;
@@ -63,6 +75,27 @@ function loadInitialBoard(): TacticBoard {
   const boards = loadSavedBoards();
   const currentId = loadCurrentBoardId();
   return boards.find((b) => b.id === currentId) ?? boards[0] ?? createDefaultBoard(loadProgress().format);
+}
+
+/**
+ * "?unlock=1" opens the Coach Pack on this device, "?unlock=0" locks it again.
+ * It is a key for testers, not a paywall: everything ships to the browser anyway.
+ */
+const unlockParam = readUnlockParam();
+function readUnlockParam(): boolean | null {
+  if (typeof window === 'undefined') return null;
+  const q = new URLSearchParams(window.location.search);
+  const v = q.get('unlock');
+  if (v === null) return null;
+  q.delete('unlock');
+  const rest = q.toString();
+  window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`);
+  return v !== '0';
+}
+
+function loadInitialProgress(): Progress {
+  const p = loadProgress();
+  return unlockParam === null ? p : { ...p, unlocked: unlockParam };
 }
 
 const lessonScenes = new Map<string, Scene[]>();
@@ -100,8 +133,8 @@ export default function App() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(true);
   const [savedBoards, setSavedBoards] = useState<TacticBoard[]>(() => loadSavedBoards());
-  const [toast, setToast] = useState<string | null>(null);
-  const [progress, setProgress] = useState<Progress>(loadProgress);
+  const [toast, setToast] = useState<string | null>(unlockParam === null ? null : unlockParam ? `${PACK.name} unlocked on this device.` : `${PACK.name} locked again.`);
+  const [progress, setProgress] = useState<Progress>(loadInitialProgress);
   const [welcome, setWelcome] = useState(() => !loadProgress().welcomed && !sharedBoard);
 
   const [boardLenses, setBoardLenses] = useState<LensId[]>(['lanes']);
@@ -125,6 +158,11 @@ export default function App() {
   const [quiz, setQuiz] = useState<Quiz | null>(null);
   const [help, setHelp] = useState(false);
   const [game, setGame] = useState<PitchFormat>(() => loadProgress().format ?? '7v7');
+  const [test, setTest] = useState<LevelTest | null>(null);
+  const [result, setResult] = useState(false);
+  const [pack, setPack] = useState<{ wanted: string | null; weak: boolean } | null>(null);
+  const [tour, setTour] = useState<number | null>(null);
+  const unlocked = Boolean(progress.unlocked);
 
   const [, setHistTick] = useState(0);
   const past = useRef<TacticBoard[]>([]);
@@ -146,6 +184,12 @@ export default function App() {
   }, [board]);
 
   useEffect(() => saveProgress(progress), [progress]);
+
+  // The unlock message is the first toast. It needs its own timer because showToast did not set it.
+  useEffect(() => {
+    if (unlockParam === null) return;
+    toastTimer.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
 
   const lesson = mode === 'learn' && lessonId ? (lessonById(lessonId) ?? null) : null;
   const challenge = mode === 'train' && challengeId ? (challengeById(challengeId) ?? null) : null;
@@ -215,6 +259,7 @@ export default function App() {
 
   const movePlayer = (id: string, x: number, y: number) => {
     if (quiz) endQuiz();
+    if (tour === 0 && mode === 'board') setTour(1);
     updateScene((s) => {
       const pl = s.players.find((p) => p.id === id);
       if (!pl) return s;
@@ -408,7 +453,14 @@ export default function App() {
     setNonce((n) => n + 1);
   };
 
+  /** Locked content opens the Coach Pack sheet instead. */
+  const askPack = (wanted: string | null, lessonId: string) =>
+    setPack({ wanted, weak: summarizeLevel(progress.level ?? {}).rows.some((r) => !r.right && r.lesson.id === lessonId) });
+
   const openLesson = (id: string, i = 0) => {
+    if (!canOpenLesson(id, unlocked)) return askPack(lessonById(id)?.title ?? null, id);
+    setResult(false);
+    setTest(null);
     setPlaying(false);
     setMode('learn');
     setLessonId(id);
@@ -433,8 +485,10 @@ export default function App() {
     setProgress((p) => ({ ...p, lessons: { ...p.lessons, [id]: { done: p.lessons[id]?.done ?? false, note } } }));
 
   // ---------- Train ----------
-  const openChallenge = (id: string) => {
+  const openChallenge = (id: string, inTest = false) => {
     const c = challengeById(id)!;
+    if (!inTest && !canOpenChallenge(id, unlocked)) return askPack(c.title, c.lesson);
+    if (!inTest) setTest(null);
     setPlaying(false);
     setMode('train');
     setChallengeId(id);
@@ -447,7 +501,7 @@ export default function App() {
     setUsedAnswer(false);
     setFeedback(null);
     setMarks({});
-    setDeadline(progress.timed && c.kind !== 'move' && !welcome ? Date.now() + TIME_LIMIT * 1000 + 700 : null);
+    setDeadline(progress.timed && c.kind !== 'move' && !welcome && !inTest ? Date.now() + TIME_LIMIT * 1000 + 700 : null);
     setTool('select');
     setPanelOpen(true);
   };
@@ -458,6 +512,8 @@ export default function App() {
     setDeadline(null);
     setStageLenses([...new Set([...c.lenses, ...c.reveal])]);
     setFocus([]);
+    // In the level check only the first look counts.
+    setTest((t) => (t && t.ids[t.i] === id && !(id in t.results) ? { ...t, results: { ...t.results, [id]: firstTry } } : t));
     setProgress((p) => ({
       ...p,
       challenges: { ...p.challenges, [id]: { done: true, firstTry: Boolean(p.challenges[id]?.firstTry) || firstTry } },
@@ -469,6 +525,13 @@ export default function App() {
     if (!c || !id || solved || c.kind === 'move') return;
     const player = target.players.find((p) => p.id === id);
     if (!player) return;
+    // Level check: one look only. A miss shows the answer straight away and moves on.
+    const missInTest = (tone: Feedback['tone'], why: string) => {
+      const right = c.kind === 'pass' ? [c.best] : c.answers;
+      setMarks({ [id]: tone === 'bad' ? 'bad' : 'good', ...Object.fromEntries(right.map((r) => [r, 'good' as Mark])) });
+      setFeedback({ tone, text: `${why} The answer: ${right.map((r) => c.why[r]).join(' ')}` });
+      completeChallenge(c.id, false);
+    };
     if (c.kind === 'pass') {
       if (player.team !== 'home' || id === settled.carrier?.id) return showToast('Tap a Blue teammate to pass to.');
       const why = c.why[id] ?? describeLane(settled.lanes.find((l) => l.to.id === id));
@@ -476,6 +539,8 @@ export default function App() {
         setMarks((m) => ({ ...m, [id]: 'good' }));
         setFeedback({ tone: 'good', text: `Yes. ${why}` });
         completeChallenge(c.id, attempts === 0);
+      } else if (test) {
+        missInTest(c.ok?.includes(id) ? 'ok' : 'bad', why);
       } else if (c.ok?.includes(id)) {
         setAttempts((n) => n + 1);
         setDeadline(null);
@@ -492,6 +557,8 @@ export default function App() {
         setMarks((m) => ({ ...m, [id]: 'good' }));
         setFeedback({ tone: 'good', text: `Yes. ${why}` });
         completeChallenge(c.id, attempts === 0);
+      } else if (test) {
+        missInTest('bad', why);
       } else {
         setAttempts((n) => n + 1);
         setDeadline(null);
@@ -589,8 +656,55 @@ export default function App() {
     setFocus([]);
   }
 
+  // ---------- Level check, tour, Coach Pack ----------
+  const startLevel = () => {
+    const ids = levelTestFor(game);
+    setResult(false);
+    setHelp(false);
+    setTour(null);
+    setTest({ ids, i: 0, results: {} });
+    openChallenge(ids[0], true);
+  };
+
+  const nextInLevel = () => {
+    if (!test) return;
+    const n = test.i + 1;
+    if (n < test.ids.length) {
+      setTest({ ...test, i: n });
+      openChallenge(test.ids[n], true);
+      return;
+    }
+    setProgress((p) => ({ ...p, level: test.results }));
+    setTest(null);
+    setChallengeId(null);
+    setLessonId(null);
+    setMarks({});
+    setFocus([]);
+    setMode('learn');
+    setResult(true);
+  };
+
+  const startTour = () => {
+    setHelp(false);
+    setResult(false);
+    switchMode('board');
+    setPanelOpen(true);
+    setTour(0);
+  };
+
+  const endTour = () => {
+    setTour(null);
+    setProgress((p) => ({ ...p, toured: true }));
+  };
+
+  const wantPack = () => {
+    setProgress((p) => ({ ...p, wantsPack: true }));
+    if (PACK.interestUrl) window.open(PACK.interestUrl, '_blank', 'noopener');
+  };
+
   // ---------- Mode switching ----------
   const switchMode = (m: Mode) => {
+    setTest(null);
     setPlaying(false);
     setQuiz(null);
     setDeadline(null);
@@ -604,7 +718,7 @@ export default function App() {
     if (m === 'train' && challengeId) openChallenge(challengeId);
   };
 
-  const dismissWelcome = (m: Mode) => {
+  const dismissWelcome = (m: 'level' | 'board' | 'learn') => {
     setWelcome(false);
     setProgress((p) => ({ ...p, welcomed: true, format: game }));
     if (board.format !== game && board.phases.length === 1 && past.current.length === 0) {
@@ -612,8 +726,12 @@ export default function App() {
       setPhaseIndex(0);
     }
     if (m === 'learn') openLesson(game === '7v7' ? 'small-pitch' : LESSONS[0].id);
-    else if (m === 'train') openChallenge(CHALLENGES[0].id);
-    else setMode('board');
+    else if (m === 'level') startLevel();
+    else {
+      setMode('board');
+      setPanelOpen(true);
+      if (!progress.toured) setTour(0);
+    }
   };
 
   const onInsight = (ins: Insight) => {
@@ -826,6 +944,21 @@ export default function App() {
 
         {panelOpen && (
           <aside className="min-h-0 flex-1 overflow-y-auto border-slate-700/70 bg-slate-900 max-md:border-t md:w-80 md:flex-none md:border-l lg:w-96">
+            {mode === 'board' && tour !== null && (
+              <TourCard
+                step={tour}
+                onNext={() => setTour((t) => (t === null ? t : Math.min(t + 1, TOUR.length - 1)))}
+                onSkip={endTour}
+                onLevel={
+                  progress.level
+                    ? undefined
+                    : () => {
+                        endTour();
+                        startLevel();
+                      }
+                }
+              />
+            )}
             {mode === 'board' && (
               <BoardPanel
                 analysis={settled}
@@ -834,7 +967,10 @@ export default function App() {
                 activeInsight={activeInsight}
                 onInsight={onInsight}
                 lenses={boardLenses}
-                onToggleLens={toggle(setBoardLenses)}
+                onToggleLens={(id) => {
+                  toggle(setBoardLenses)(id);
+                  if (tour === 1) setTour(2);
+                }}
                 selected={selected}
                 onEditPlayer={editPlayer}
                 onDeselect={() => setSelectedId(null)}
@@ -863,7 +999,9 @@ export default function App() {
                 onStep={goStep}
                 onNote={setNote}
                 onFinish={finishLesson}
-                onChallenge={openChallenge}
+                onChallenge={(id) => openChallenge(id)}
+                onLevel={startLevel}
+                unlocked={unlocked}
                 lenses={stageLenses}
                 onToggleLens={toggle(setStageLenses)}
                 offsideRule={offsideRule}
@@ -877,9 +1015,15 @@ export default function App() {
                 attempts={attempts}
                 feedback={feedback}
                 goals={goals}
-                onOpen={openChallenge}
-                onClose={() => setChallengeId(null)}
+                onOpen={(id) => openChallenge(id)}
+                onClose={() => {
+                  setTest(null);
+                  setChallengeId(null);
+                }}
                 onReset={() => challenge && openChallenge(challenge.id)}
+                unlocked={unlocked}
+                test={test ? { index: test.i, total: test.ids.length } : null}
+                onTestNext={nextInLevel}
                 onShowAnswer={showAnswer}
                 onLesson={(id) => openLesson(id)}
                 timed={Boolean(progress.timed)}
@@ -926,9 +1070,9 @@ export default function App() {
             <div className="mt-1.5 space-y-2">
               {(
                 [
-                  ['learn', BookOpen, 'Learn', `${LESSONS.length} short lessons, from the basics to pressing, with a part for 7v7. Best place to start.`],
-                  ['train', Target, 'Train', 'Quick challenges: pick the pass, fix the shape, escape the swarm.'],
-                  ['board', ClipboardList, 'Board', 'A free board with live feedback. Build and animate your own ideas.'],
+                  ['level', Gauge, 'Find my level', 'Four quick situations, about a minute. Then the app tells you which lessons fit you.'],
+                  ['board', ClipboardList, 'Go to the board', 'A free board with live feedback, with a short tour. Build and animate your own ideas.'],
+                  ['learn', BookOpen, 'Browse the lessons', `${LESSONS.length} short lessons, from the basics to pressing, with a part for 7v7.`],
                 ] as const
               ).map(([m, Icon, title, text], i) => (
                 <button
@@ -949,7 +1093,22 @@ export default function App() {
         </div>
       )}
 
-      {help && <HelpSheet onClose={() => setHelp(false)} />}
+      {result && (
+        <LevelResult
+          progress={progress}
+          onLesson={(id) => openLesson(id)}
+          onBoard={() => {
+            setResult(false);
+            switchMode('board');
+            setPanelOpen(true);
+            if (!progress.toured) setTour(0);
+          }}
+        />
+      )}
+
+      {help && <HelpSheet onClose={() => setHelp(false)} onTour={startTour} onLevel={startLevel} />}
+
+      {pack && <PackSheet wanted={pack.wanted} weak={pack.weak} asked={Boolean(progress.wantsPack)} onWant={wantPack} onClose={() => setPack(null)} />}
 
       {toast && (
         <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 max-w-[90vw] -translate-x-1/2 rounded-full bg-slate-950 px-4 py-2 text-center text-xs font-semibold text-white shadow-2xl ring-1 ring-slate-600" role="status">

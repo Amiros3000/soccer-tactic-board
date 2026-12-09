@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { analyze } from '../analysis/engine';
 import { buildInsights } from '../analysis/insights';
 import { CHALLENGES } from '../data/challenges';
+import { canOpenChallenge, canOpenLesson, isChallengeFree, isLessonFree, levelTestFor, packChallenges, packLessons, recommend, summarizeLevel } from '../data/access';
 import { LESSONS } from '../data/lessons';
 import { applyStep, buildScene, buildSequence, formatOf, offsideOf } from '../data/scene';
 import type { SetupSpec } from '../data/scene';
@@ -191,4 +192,54 @@ describe('challenges', () => {
       }
     });
   }
+});
+
+describe('free content and the level check', () => {
+  const blank = { lessons: {}, challenges: {}, welcomed: true };
+
+  it('Foundations and one 7v7 lesson are free, the rest is in the pack', () => {
+    for (const l of LESSONS.filter((x) => x.group === 'Foundations')) expect(isLessonFree(l), l.id).toBe(true);
+    expect(LESSONS.some((l) => l.group === '7v7 and messy games' && isLessonFree(l))).toBe(true);
+    expect(packLessons().length).toBeGreaterThan(0);
+    expect(packLessons().length + LESSONS.filter(isLessonFree).length).toBe(LESSONS.length);
+  });
+
+  it('every challenge a free lesson links to is free', () => {
+    for (const l of LESSONS.filter(isLessonFree))
+      for (const id of l.challenges) expect(canOpenChallenge(id, false), `${l.id} -> ${id}`).toBe(true);
+  });
+
+  it('the pack opens everything', () => {
+    for (const l of LESSONS) expect(canOpenLesson(l.id, true)).toBe(true);
+    for (const c of CHALLENGES) expect(canOpenChallenge(c.id, true)).toBe(true);
+    expect(packChallenges().every((c) => !canOpenChallenge(c.id, false))).toBe(true);
+  });
+
+  for (const format of ['7v7', '11v11'] as const) {
+    it(`${format} level check: free challenges, one per lesson, and at most one that needs dragging`, () => {
+      const cs = levelTestFor(format).map((id) => CHALLENGES.find((c) => c.id === id)!);
+      expect(cs.every(Boolean)).toBe(true);
+      expect(cs.every(isChallengeFree)).toBe(true);
+      expect(new Set(cs.map((c) => c.lesson)).size).toBe(cs.length);
+      expect(cs.filter((c) => c.kind === 'move').length).toBeLessThanOrEqual(1);
+      if (format === '11v11') for (const c of cs) expect(formatOf(c.setup), c.id).toBe('11v11');
+    });
+  }
+
+  it('recommends the missed topics first and always something free', () => {
+    const level = { compact: true, 'escape-swarm': true, 'line-breaker': false, 'who-covers': false };
+    const recs = recommend({ ...blank, level });
+    expect(recs.slice(0, 2).map((r) => r.lesson.id)).toEqual(['between-lines', 'cover']);
+    expect(recs.slice(0, 2).every((r) => r.weak)).toBe(true);
+    expect(recs.some((r) => isLessonFree(r.lesson))).toBe(true);
+    expect(summarizeLevel(level).score).toBe(2);
+  });
+
+  it('a perfect level check still gets a next step, and finished lessons are skipped', () => {
+    const level = { compact: true, 'escape-swarm': true, 'line-breaker': true, 'who-covers': true };
+    const recs = recommend({ ...blank, level, lessons: { map: { done: true } } });
+    expect(recs.length).toBe(3);
+    expect(recs.some((r) => r.lesson.id === 'map')).toBe(false);
+    expect(recs.every((r) => !r.weak)).toBe(true);
+  });
 });

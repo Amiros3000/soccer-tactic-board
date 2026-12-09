@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Circle, Eye, PencilLine, Target } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, Circle, Eye, Gauge, Lock, PencilLine, Target } from 'lucide-react';
 import type { LensId } from '../types/tactics';
 import { LESSON_GROUPS, LESSONS } from '../data/lessons';
 import type { Lesson } from '../data/lessons';
 import { challengeById } from '../data/challenges';
+import { PACK, isLessonFree, recommend } from '../data/access';
 import type { Progress } from '../utils/progress';
 import LensBar from './LensBar';
 
@@ -17,6 +18,10 @@ interface LearnPanelProps {
   onNote: (id: string, note: string) => void;
   onFinish: (id: string) => void;
   onChallenge: (id: string) => void;
+  /** Start the level check. */
+  onLevel: () => void;
+  /** The Coach Pack is open on this device. */
+  unlocked: boolean;
   lenses: LensId[];
   onToggleLens: (id: LensId) => void;
   offsideRule: boolean;
@@ -30,13 +35,20 @@ export default function LearnPanel(p: LearnPanelProps) {
 
   if (!p.lesson) {
     const done = LESSONS.filter((l) => p.progress.lessons[l.id]?.done).length;
-    const next = LESSONS.find((l) => !p.progress.lessons[l.id]?.done);
+    const locked = (l: Lesson) => !p.unlocked && !isLessonFree(l);
+    const next = LESSONS.find((l) => !p.progress.lessons[l.id]?.done && !locked(l));
+    const firstLocked = LESSONS.find(locked);
+    const freeCount = LESSONS.filter((l) => !locked(l)).length;
+    const recs = p.progress.level ? recommend(p.progress) : [];
+    // After a level check the big button follows the recommendation, not the lesson order.
+    const start = recs.find((r) => !locked(r.lesson))?.lesson ?? next;
     return (
       <div className="space-y-4 p-3">
         <div>
           <h2 className="text-sm font-bold text-white">Learn to read the game</h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-400">
             {LESSONS.length} short lessons. Each one shows a real situation on the pitch, step by step, and most end with a challenge. About three minutes each. If you play 7v7, do Foundations and then the 7v7 part.
+            {firstLocked ? ` ${freeCount} are free, the rest are in the ${PACK.name}.` : ''}
           </p>
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-700">
             <div className="h-full rounded-full bg-emerald-400 transition-all" style={{ width: `${(done / LESSONS.length) * 100}%` }} />
@@ -45,10 +57,47 @@ export default function LearnPanel(p: LearnPanelProps) {
             {done} of {LESSONS.length} done
           </p>
         </div>
-        {next && (
-          <button type="button" onClick={() => p.onOpen(next.id)} className={`${primary} w-full`}>
-            {done === 0 ? 'Start with lesson 1' : `Continue: ${next.title}`} <ArrowRight size={14} />
+        {p.progress.level ? (
+          recs.length > 0 && (
+            <section className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[12px] font-bold uppercase tracking-wider text-emerald-300">Recommended for you</h3>
+                <button type="button" onClick={p.onLevel} className="text-[12px] font-semibold text-slate-400 hover:text-white">
+                  Check again
+                </button>
+              </div>
+              <div className="mt-1.5 space-y-1">
+                {recs.map(({ lesson, weak }) => (
+                  <button key={lesson.id} type="button" onClick={() => p.onOpen(lesson.id)} className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-emerald-500/15">
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-semibold text-white">{lesson.title}</span>
+                      <span className="block text-[12px] text-slate-400">{weak ? 'You missed this in the level check' : 'Next in order'}</span>
+                    </span>
+                    {locked(lesson) ? <Lock size={14} className="shrink-0 text-amber-300" /> : <ArrowRight size={14} className="shrink-0 text-slate-300" />}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )
+        ) : (
+          <button type="button" onClick={p.onLevel} className="flex w-full items-start gap-2 rounded-xl border border-slate-700 p-2.5 text-left hover:border-slate-500">
+            <Gauge size={16} className="mt-0.5 shrink-0 text-emerald-300" />
+            <span>
+              <span className="block text-xs font-bold text-white">Not sure where to start? Find your level</span>
+              <span className="block text-[12px] leading-relaxed text-slate-400">Four quick situations, about a minute. Then you get the lessons that fit you.</span>
+            </span>
           </button>
+        )}
+        {next ? (
+          <button type="button" onClick={() => p.onOpen((start ?? next).id)} className={`${primary} w-full`}>
+            {start && start !== next ? `Start: ${start.title}` : done === 0 ? 'Start with lesson 1' : `Continue: ${next.title}`} <ArrowRight size={14} />
+          </button>
+        ) : (
+          firstLocked && (
+            <button type="button" onClick={() => p.onOpen(firstLocked.id)} className={`${primary} w-full`}>
+              <Lock size={14} /> You finished the free lessons. See the {PACK.name}
+            </button>
+          )
         )}
         {LESSON_GROUPS.map((g) => (
           <section key={g}>
@@ -58,7 +107,13 @@ export default function LearnPanel(p: LearnPanelProps) {
                 const isDone = p.progress.lessons[l.id]?.done;
                 return (
                   <button key={l.id} type="button" onClick={() => p.onOpen(l.id)} className="flex w-full items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-slate-800">
-                    {isDone ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-400" /> : <Circle size={16} className="mt-0.5 shrink-0 text-slate-600" />}
+                    {isDone ? (
+                      <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-emerald-400" />
+                    ) : locked(l) ? (
+                      <Lock size={16} className="mt-0.5 shrink-0 text-amber-300/80" aria-label={`In the ${PACK.name}`} />
+                    ) : (
+                      <Circle size={16} className="mt-0.5 shrink-0 text-slate-600" />
+                    )}
                     <span>
                       <span className="block text-xs font-semibold text-white">
                         {LESSONS.indexOf(l) + 1}. {l.title}
@@ -169,6 +224,7 @@ export default function LearnPanel(p: LearnPanelProps) {
             })}
             {nextLesson && (
               <button type="button" onClick={() => p.onOpen(nextLesson.id)} className={`${ghost} w-full`}>
+                {!p.unlocked && !isLessonFree(nextLesson) && <Lock size={14} className="text-amber-300" />}
                 Next lesson: {nextLesson.title} <ArrowRight size={14} />
               </button>
             )}

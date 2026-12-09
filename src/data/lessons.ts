@@ -28,6 +28,8 @@ export interface Lesson {
   /** A question to answer in your own words. */
   recall: string;
   challenges: string[];
+  /** Open to everyone. Lessons without this flag belong to the Coach Pack. */
+  free?: boolean;
 }
 
 export const LESSON_GROUPS: LessonGroup[] = ['Foundations', '7v7 and messy games', 'Attacking', 'Defending', 'Transitions'];
@@ -36,6 +38,7 @@ export const LESSONS: Lesson[] = [
   // ------------------------------------------------------------------
   {
     id: 'map',
+    free: true,
     group: 'Foundations',
     title: 'The map of the pitch',
     simple: 'Coaches cut the pitch into pieces so they can say exactly where something happens. Three pieces from goal to goal, five from side to side.',
@@ -68,6 +71,7 @@ export const LESSONS: Lesson[] = [
   // ------------------------------------------------------------------
   {
     id: 'big-pitch',
+    free: true,
     group: 'Foundations',
     title: 'With the ball: make the pitch big',
     simple: 'When your team has the ball, spread out. The more grass the other team has to cover, the more gaps appear between their players.',
@@ -108,6 +112,7 @@ export const LESSONS: Lesson[] = [
   // ------------------------------------------------------------------
   {
     id: 'small-pitch',
+    free: true,
     group: 'Foundations',
     title: 'Without the ball: make the pitch small',
     simple: 'When the other team has the ball, stay close together. A tight group is hard to pass through.',
@@ -237,6 +242,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'swarm',
+    free: true,
     group: '7v7 and messy games',
     tag: '7v7 · no plan',
     title: 'Beating the swarm',
