@@ -14,7 +14,7 @@ import type { Lesson } from './lessons';
  */
 export const PACK = {
   name: 'Coach Pack',
-  price: '',
+  price: '$4.99, paid once',
   interestUrl: '',
 };
 
